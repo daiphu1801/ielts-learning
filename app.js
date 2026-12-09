@@ -413,18 +413,18 @@
   async function renderCheck() {
     const d = await data('checkList');
     badges(d.items.length, undefined);
-    app.innerHTML = `<h1>Check chéo</h1><p class="lead">Bài Viết, Nói của <b>${esc(d.owner)}</b> đang chờ bạn chấm. Chấm trong 1 ngày theo rubric: 4 tiêu chí × 0–2 điểm (tối đa 8).</p>
-      <div class="card" style="margin-bottom:16px"><table><tr><th>Điểm</th><th>Viết: ý · liên kết · từ vựng · ngữ pháp</th><th>Nói: lưu loát · từ vựng · ngữ pháp · phát âm</th></tr>
+    const rubric = `<table><tr><th>Điểm</th><th>Viết: ý · liên kết · từ vựng · ngữ pháp</th><th>Nói: lưu loát · từ vựng · ngữ pháp · phát âm</th></tr>
       <tr><td class="n">0</td><td>Chưa đạt, lạc đề hoặc khó hiểu</td><td>Khó hiểu</td></tr>
       <tr><td class="n">1</td><td>Có ý nhưng sai nhiều hoặc thiếu</td><td>Hiểu được nhưng ngập ngừng, sai nhiều</td></tr>
-      <tr><td class="n">2</td><td>Rõ ý, sai ít (mức 5.0–5.5)</td><td>Trôi chảy vừa phải, sai ít</td></tr></table></div>
-      <div class="grid" id="cc">${d.items.length ? '' : `<div class="card empty"><b>Không có bài nào chờ check</b>Khi ${esc(d.owner)} nộp bài Viết hoặc Nói, bài sẽ hiện ở đây.</div>`}</div>`;
+      <tr><td class="n">2</td><td>Rõ ý, sai ít (mức 5.0–5.5)</td><td>Trôi chảy vừa phải, sai ít</td></tr></table>`;
+    app.innerHTML = `<h1>Check chéo</h1><p class="lead">${d.items.length ? `${d.items.length} bài của <b>${esc(d.owner)}</b> chờ bạn chấm, nên chấm trong 1 ngày.` : `Bài Viết, Nói của <b>${esc(d.owner)}</b> sẽ hiện ở đây khi được nộp.`}</p>
+      ${acc('rubric', false, '', '<span class="acc-t">📏 Thang chấm: 4 tiêu chí × 0–2 điểm (tối đa 8)</span>', rubric, 'flat')}
+      <div id="cc">${d.items.length ? '' : '<div class="card empty"><b>Không có bài nào chờ check</b>Bạn đã chấm hết rồi.</div>'}</div>`;
     const box = $('#cc');
-    d.items.forEach((x) => {
-      const t = parseTask(x.task);
-      box.insertAdjacentHTML('beforeend', `<div class="card item"><div>
-        <div class="meta"><span class="tag ${x.skill === 'Writing' ? 'W' : 'S'}">${esc(x.skill)}</span><span class="tag">Nộp ${esc(x.doneDate)}</span>${x.waitDays !== '' ? `<span class="tag">Chờ ${esc(x.waitDays)} ngày</span>` : ''}</div>
-        <p class="task-title">${esc(t.title)}</p>
+    box.innerHTML += d.items.map((x, i) => {
+      const t = parseTask(x.task), tag = x.skill === 'Writing' ? 'W' : 'S';
+      const head = `<span class="tag ${tag}">${tag}</span><span class="acc-t">${esc(t.title)}</span><span class="hint">${x.waitDays !== '' && +x.waitDays >= 1 ? `chờ ${esc(x.waitDays)} ngày` : 'nộp ' + esc(x.doneDate)}</span>`;
+      return acc('cc-' + x.pos, i === 0, 'check', head, `<div class="item"><div>
         ${t.steps.length ? `<ol class="steps">${t.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
         ${safeUrl(x.link) ? `<a class="btn orange" target="_blank" rel="noopener" href="${esc(safeUrl(x.link))}">Mở bài nộp ↗</a>` : '<p class="small">Chưa có link bài nộp.</p>'}
       </div><div class="side">
@@ -432,7 +432,7 @@
         <label class="field">Nhận xét<textarea id="cm-${x.pos}" placeholder="1 lỗi chính và 1 gợi ý"></textarea></label>
         <div class="row"><button class="btn olive" data-v="Đạt" data-pos="${x.pos}">Đạt</button><button class="btn red" data-v="Trả về" data-pos="${x.pos}">Trả về</button></div>
       </div></div>`);
-    });
+    }).join('');
     $$('[data-v]', box).forEach((b) => b.onclick = () => act(b, {
       check: () => ({ pos: +b.dataset.pos, verdict: b.dataset.v, score: $('#cs-' + b.dataset.pos).value, comment: $('#cm-' + b.dataset.pos).value.trim() }),
       send: (v) => api('submitCheck', v),
@@ -443,23 +443,24 @@
   // ---------- Ôn lại ----------
   async function renderReview() {
     const d = await data('reviewList');
-    const dueN = d.items.filter((x) => x.dueStatus === 'Đến hạn').length + d.words.length;
+    const dueItems = d.items.filter((x) => x.dueStatus === 'Đến hạn'), later = d.items.filter((x) => x.dueStatus !== 'Đến hạn');
+    const dueN = dueItems.length + d.words.length;
     badges(undefined, dueN);
-    app.innerHTML = `<h1>Ôn lại</h1><p class="lead">Bài dưới 70%, bị trả về hoặc bạn tự chọn Cần ôn lại: ôn lần 1 sau 3 ngày, lần 2 sau 7 ngày. Lô từ ôn sau 1, 3, 7, 14 ngày.</p>
-      <h2>Bài sách</h2><div class="grid" id="rv">${d.items.length ? '' : '<div class="card empty"><b>Không có bài nào cần ôn</b>Giỏi lắm!</div>'}</div>
-      <h2>Lô từ đến hạn</h2><div class="grid g3" id="wd">${d.words.length ? '' : '<div class="card empty"><b>Không có lô từ nào đến hạn</b></div>'}</div>`;
-    d.items.forEach((x) => {
+    const card = (x, open) => {
       const t = parseTask(x.task), due = x.dueStatus === 'Đến hạn';
-      $('#rv').insertAdjacentHTML('beforeend', `<div class="card item"><div>
-        <div class="meta"><span class="tag">${esc(x.skill)}</span><span class="tag">${esc(x.reason)}</span>${x.pct ? `<span class="tag">${esc(x.pct)}</span>` : ''}</div>
-        <p class="task-title">${esc(t.title)}</p>${t.steps.length ? `<ol class="steps">${t.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
+      const head = `<span class="tag">${esc(x.skill[0] || '')}</span><span class="acc-t">${esc(t.title)}</span><span class="hint">${due ? 'đến hạn' : 'hạn ' + esc(x.due)}</span>`;
+      return acc('rv-' + x.pos, open, 'review', head, `<div class="item"><div>
+        <div class="meta"><span class="tag">${esc(x.reason)}</span>${x.pct ? `<span class="tag">${esc(x.pct)}</span>` : ''}</div>
+        ${t.steps.length ? `<ol class="steps">${t.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
         ${safeUrl(x.url) ? `<a class="btn sm" target="_blank" rel="noopener" href="${esc(safeUrl(x.url))}">${x.pages ? 'Sách ' + esc(x.pages) : 'Tài liệu'} ↗</a>` : ''}
-      </div><div class="side"><div><span class="status ${due ? 'st-Cần-ôn-lại' : 'st-Chưa-làm'}">${esc(x.dueStatus)}</span></div>
-        <div class="small">Hạn ôn: ${esc(x.due)} · đã ôn ${x.rev}/2 lần</div>
+      </div><div class="side"><div class="small">Hạn ôn: ${esc(x.due)} · đã ôn ${x.rev}/2 lần</div>
         <button class="btn ${due ? 'olive' : ''}" data-rv="${x.pos}">Đã ôn lần ${x.rev + 1}</button></div></div>`);
-    });
-    d.words.forEach((w) => $('#wd').insertAdjacentHTML('beforeend', `<div class="card step"><h3>${esc(w.n)} từ · học ngày ${esc(w.date)}</h3>
-      <p>Đã ôn ${w.reviewed}/4 lần</p><div class="row"><button class="btn olive" data-wd="${w.row}">Đã ôn lô này</button></div></div>`));
+    };
+    app.innerHTML = `<h1>Ôn lại</h1><p class="lead">${dueN ? `Hôm nay có <b>${dueN}</b> mục cần ôn.` : 'Hôm nay không có gì đến hạn ôn. 🎉'}</p>
+      ${d.words.length ? `<h2>Lô từ đến hạn</h2><div class="card list">${d.words.map((w) => `<div class="li"><div><b>${esc(w.n)} từ</b> <span class="small">· học ngày ${esc(w.date)} · đã ôn ${w.reviewed}/4</span></div><button class="btn olive sm" data-wd="${w.row}">Đã ôn</button></div>`).join('')}</div>` : ''}
+      ${dueItems.length ? `<h2>Bài đến hạn</h2>${dueItems.map((x, i) => card(x, i === 0)).join('')}` : ''}
+      ${later.length ? acc('rv-later', false, '', `<span class="acc-t">🗓 Sắp tới: ${later.length} bài</span><span class="hint">chưa đến hạn</span>`, later.map((x) => card(x, false)).join(''), 'donegrp') : ''}
+      <p class="small" style="margin-top:14px">Bài dưới 70%, bị trả về hoặc tự chọn Cần ôn lại: ôn sau 3 ngày rồi 7 ngày. Lô từ: sau 1, 3, 7, 14 ngày.</p>`;
     $$('[data-rv]').forEach((b) => b.onclick = () => act(b, {
       check: () => +b.dataset.rv, send: (pos) => api('markReviewed', { pos }),
       patch: { a: 'reviewList', f: (d, pos) => { d.items = d.items.filter((x) => x.pos !== pos); } }
