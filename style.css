@@ -99,7 +99,7 @@ td.n{text-align:center;font-weight:700}
   .tabs{display:none}
   .topbar{padding:10px 14px}
   .brand small{display:none}
-  main{padding:16px 14px 110px}
+  main{padding:16px 14px calc(110px + env(safe-area-inset-bottom))}
   .g3,.g2{grid-template-columns:1fr}
   .item{grid-template-columns:1fr}
   .side{border-left:0;border-top:2px dashed var(--line);padding:14px 0 0}
@@ -168,3 +168,21 @@ button,a,input,select,textarea,summary{touch-action:manipulation;-webkit-tap-hig
 .list .li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px dashed var(--line)}
 .list .li:last-child{border-bottom:0}
 .acc-h .tag{flex:none}
+
+/* PWA */
+.tip{font-size:12px;color:var(--muted);margin:0;background:var(--cream);border-radius:10px;padding:8px 10px}
+.install{position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:40;display:flex;align-items:center;gap:10px;background:#fff;border:2px solid var(--ink);border-radius:16px;box-shadow:var(--shadow);padding:10px 12px;max-width:480px;margin:0 auto}
+.install img{border-radius:10px}
+.install div{flex:1;min-width:0}
+.install b{display:block;font-size:14px}
+.install small{color:var(--muted);font-size:12px}
+.install .x{background:none;border:0;font-size:16px;cursor:pointer;color:var(--muted);padding:4px}
+@media (min-width:861px){.install{bottom:20px;left:auto;right:20px}}
+.sheet-bg{position:fixed;inset:0;background:rgba(20,20,20,.4);z-index:70;display:flex;align-items:flex-end;justify-content:center;padding:12px}
+.sheet{width:100%;max-width:460px;margin-bottom:env(safe-area-inset-bottom)}
+.ios-share{display:inline-block;border:1.5px solid var(--ink);border-radius:6px;padding:0 5px;font-size:12px}
+html.standalone body{overscroll-behavior-y:none}
+html.standalone .topbar{padding-top:calc(12px + env(safe-area-inset-top))}
+html.standalone .bottomnav,html.standalone .tabs{user-select:none;-webkit-user-select:none}
+html.offline .topbar::after{content:"Mất mạng · đang xem dữ liệu đã lưu, chưa ghi được";position:absolute;left:0;right:0;top:100%;background:var(--red);color:#fff;font-size:12px;font-weight:700;text-align:center;padding:4px}
+body.has-install main{padding-bottom:180px}

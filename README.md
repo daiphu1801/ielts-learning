@@ -53,7 +53,11 @@ Trình duyệt ──► Vercel (index.html, app.js, style.css)
 - **Mở lại trang gần như ngay lập tức:** dữ liệu lần trước được lưu trong máy và hiện ra luôn, bản mới tải ở nền. Khi đang tải, đầu trang có một vạch cam chạy.
 - **Bấm Lưu, Hoàn thành hay Nộp thì giao diện đổi ngay**, việc ghi lên sheet chạy ở nền theo hàng đợi. Nếu ghi lỗi, trang báo đỏ rồi tải lại dữ liệu thật.
 - Sau khi đăng nhập, cả 4 màn được tải sẵn, nên chuyển tab không phải chờ. Thư viện biểu đồ chỉ tải khi máy rảnh.
-- Có thể cài như một app (PWA): trên điện thoại chọn **Thêm vào MH chính**, trên Chrome máy tính bấm biểu tượng **Cài đặt** ở thanh địa chỉ.
+## Cài như app (PWA)
+- **Android / Chrome máy tính:** web tự hiện thanh "Cài Sổ IELTS như app" → bấm **Cài**.
+- **iPhone:** mở bằng Safari → nút **Chia sẻ** → **Thêm vào MH chính**. Web có thanh hướng dẫn từng bước.
+- Sau khi cài: mở toàn màn hình, icon có số đỏ báo việc cần check/ôn (Android, máy tính), nhấn giữ icon để vào thẳng Hôm nay / Check chéo / Ôn lại.
+- Mất mạng vẫn mở được và xem dữ liệu đã lưu; có thanh đỏ báo chưa ghi được.
 
 ## Gặp lỗi?
 - **"Chưa cấu hình APPS_SCRIPT_URL hoặc API_KEY"**: chưa thêm biến môi trường trên Vercel. Thêm xong, vào Deployments → Redeploy.

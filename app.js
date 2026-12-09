@@ -9,7 +9,8 @@
 
   let auth = null;
   try { auth = JSON.parse(localStorage.getItem('ielts-auth') || 'null'); } catch { auth = null; }
-  let view = 'today';
+  const VIEWS = ['today', 'check', 'review', 'progress'];
+  let view = VIEWS.includes(new URLSearchParams(location.search).get('view')) ? new URLSearchParams(location.search).get('view') : 'today';
   const charts = [];
 
   // ---------- API ----------
@@ -142,7 +143,11 @@
   }
   $$('[data-view]').forEach((b) => b.addEventListener('click', () => auth && setView(b.dataset.view)));
   function logout() { localStorage.removeItem('ielts-auth'); auth = null; cache = { 'x:people': cache['x:people'] }; saveCache(); render(); }
+  const appBadge = {};
   function badges(check, review) {
+    if (check !== undefined) appBadge.c = check || 0;
+    if (review !== undefined) appBadge.r = review || 0;
+    try { const n = (appBadge.c || 0) + (appBadge.r || 0); if (navigator.setAppBadge) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); } catch { /* không hỗ trợ */ }
     [['b-check', check], ['bb-check', check], ['b-review', review], ['bb-review', review]].forEach(([id, n]) => {
       const el = document.getElementById(id); if (!el || n === undefined) return;
       el.textContent = n || ''; el.classList.toggle('on', !!n);
@@ -188,7 +193,7 @@
       if (!pin) return toast('Nhập mã PIN.', true);
       auth = { p: sel, pin, name: people[sel] };
       const pre = fetchStore('today', true).catch(() => {}); // tải song song với bước kiểm tra PIN
-      try { await api('login'); await pre; localStorage.setItem('ielts-auth', JSON.stringify(auth)); view = 'today'; await render(); prefetch(); }
+      try { await api('login'); await pre; localStorage.setItem('ielts-auth', JSON.stringify(auth)); $$('[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === view)); await render(); prefetch(); }
       catch (e) { auth = null; toast(e.message, true); }
     };
     $('#go').onclick = go;
@@ -335,7 +340,10 @@
       if (safeUrl(x.link)) side += `<a class="btn sm" target="_blank" rel="noopener" href="${esc(safeUrl(x.link))}">Xem bài làm ↗</a>`;
       side += `<button class="btn ghost sm" data-act="reset" data-pos="${x.pos}">Đổi lại thành Chưa làm</button>`;
     } else if (x.needCheck) {
-      side += `<label class="field">Link bài nộp (Google Doc / bản thu)<input type="url" id="link-${x.pos}" value="${esc(x.link)}" placeholder="https://…"></label>
+      const isW = x.skill === 'Writing';
+      side += `<div class="row"><a class="btn sm orange" target="_blank" rel="noopener" href="${isW ? 'https://docs.new' : 'https://drive.google.com/drive/my-drive'}">${isW ? 'Tạo Google Doc mới ↗' : 'Mở Drive để tải bản thu ↗'}</a></div>
+        <p class="tip">${isW ? 'Viết bài trong Doc → <b>Chia sẻ</b> → <b>Bất kỳ ai có đường liên kết</b> → Sao chép liên kết → dán vào ô dưới.' : 'Ghi âm bằng điện thoại → tải lên Drive → <b>Chia sẻ</b> → <b>Bất kỳ ai có đường liên kết</b> → dán link vào ô dưới.'}</p>
+        <label class="field">Link bài nộp<input type="url" id="link-${x.pos}" value="${esc(x.link)}" placeholder="https://docs.google.com/…"></label>
         <button class="btn primary" data-act="submit" data-pos="${x.pos}">Nộp bài</button>`;
     } else {
       const noScore = x.max === '' || x.max === null;
@@ -509,6 +517,42 @@
       options: { maintainAspectRatio: false, scales: { y: { min: 0, max: 100, title: { display: true, text: '% chép đúng' } } } } }));
   }
 
+  $$('[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
   render().then(() => { updateBadges(); prefetch(); });
+
+  // ---------- PWA: cài như app ----------
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if (standalone) document.documentElement.classList.add('standalone');
+  let installEvt = null;
+  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  function showInstall() {
+    if (standalone || $('#install')) return;
+    try { if (localStorage.getItem('ielts-install-hide') > Date.now()) return; } catch { /* bỏ qua */ }
+    const b = document.createElement('div'); b.id = 'install'; b.className = 'install';
+    b.innerHTML = `<img src="/icons/icon-192.png" alt="" width="40" height="40"><div><b>Cài Sổ IELTS như app</b><small>Mở nhanh từ màn hình chính, toàn màn hình</small></div>
+      <button class="btn primary sm" id="inst-go">Cài</button><button class="x" id="inst-x" aria-label="Đóng">✕</button>`;
+    document.body.appendChild(b); document.body.classList.add('has-install');
+    $('#inst-x').onclick = () => { b.remove(); document.body.classList.remove('has-install'); try { localStorage.setItem('ielts-install-hide', Date.now() + 7 * 864e5); } catch { /* bỏ qua */ } };
+    $('#inst-go').onclick = async () => {
+      if (installEvt) { installEvt.prompt(); const r = await installEvt.userChoice; installEvt = null; if (r.outcome === 'accepted') b.remove(); return; }
+      iosSheet();
+    };
+  }
+  function iosSheet() {
+    const m = document.createElement('div'); m.className = 'sheet-bg';
+    m.innerHTML = `<div class="sheet card"><h2 style="margin-top:0">Thêm vào màn hình chính</h2>
+      <ol class="steps"><li>Mở trang này bằng <b>Safari</b>.</li><li>Bấm nút <b>Chia sẻ</b> <span class="ios-share">⬆︎</span> ở thanh dưới.</li><li>Kéo xuống, chọn <b>Thêm vào MH chính</b> → <b>Thêm</b>.</li></ol>
+      <button class="btn primary" style="width:100%">Đã hiểu</button></div>`;
+    m.onclick = (e) => { if (e.target === m || e.target.tagName === 'BUTTON') { m.remove(); const x = $('#inst-x'); if (x) x.click(); } };
+    document.body.appendChild(m);
+  }
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; showInstall(); });
+  window.addEventListener('appinstalled', () => { const b = $('#install'); if (b) b.remove(); toast('Đã cài app. Mở từ màn hình chính nhé!'); });
+  if (isIOS && !standalone) setTimeout(showInstall, 2500);
+  // Mất mạng / có mạng lại
+  const net = () => { document.documentElement.classList.toggle('offline', !navigator.onLine); if (navigator.onLine && auth) revalidate(VIEW_ACTION[view]); };
+  window.addEventListener('online', net); window.addEventListener('offline', net); net();
+  // Mở lại app sau khi để nền: tải dữ liệu mới
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && auth) { revalidate(VIEW_ACTION[view]); prefetch(); } });
   if ('serviceWorker' in navigator && location.hostname !== 'localhost') window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
 })();

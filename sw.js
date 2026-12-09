@@ -1,5 +1,5 @@
 // Lưu sẵn khung trang để mở lại tức thì; dữ liệu (/api) luôn lấy từ mạng.
-const V = 'ielts-shell-v2';
+const V = 'ielts-shell-v3';
 const SHELL = ['/', '/style.css', '/app.js', '/manifest.webmanifest', '/icons/favicon.svg', '/icons/icon-192.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
@@ -14,7 +14,7 @@ self.addEventListener('fetch', (e) => {
   if (req.mode === 'navigate') {
     // Trang chính: ưu tiên bản mới, mạng chậm quá 2,5 giây thì mở bản đã lưu.
     e.respondWith(caches.open(V).then(async (c) => {
-      const hit = await c.match('/');
+      const hit = await c.match('/', { ignoreSearch: true });
       const net = fetch(req).then((r) => { if (r.ok) c.put('/', r.clone()); return r; });
       if (!hit) return net;
       return Promise.race([net.catch(() => hit), new Promise((ok) => setTimeout(() => ok(hit), 2500))]);
