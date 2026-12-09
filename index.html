@@ -4,15 +4,25 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#FFF8EC">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Sổ IELTS">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>Sổ học IELTS · Đại Phú & Phương Anh</title>
+  <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/icons/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Quicksand:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&family=Quicksand:wght@700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&family=Quicksand:wght@700&display=swap" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><span class="logo">IE</span><div><b>Sổ học IELTS</b><small>Đại Phú &amp; Phương Anh</small></div></div>
+    <div class="brand"><img class="logo" src="/icons/favicon.svg" alt="" width="38" height="38"><div><b>Sổ học IELTS</b><small>Đại Phú &amp; Phương Anh</small></div></div>
     <nav class="tabs" id="tabs">
       <button data-view="today" class="active">Hôm nay</button>
       <button data-view="check">Check chéo <i class="badge" id="b-check"></i></button>
@@ -22,17 +32,15 @@
     <div class="me" id="me"></div>
   </header>
 
-  <main id="app"><div class="loading">Đang tải…</div></main>
+  <main id="app"><div class="skel"></div><div class="skel"></div></main>
 
   <nav class="bottomnav" id="bottomnav">
-    <button data-view="today" class="active"><span>①</span>Hôm nay</button>
-    <button data-view="check"><span>✎</span>Check <i class="badge" id="bb-check"></i></button>
-    <button data-view="review"><span>↺</span>Ôn lại <i class="badge" id="bb-review"></i></button>
-    <button data-view="progress"><span>▤</span>Tiến độ</button>
+    <button data-view="today" class="active"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Hôm nay</button>
+    <button data-view="check"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>Check <i class="badge" id="bb-check"></i></button>
+    <button data-view="review"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 4v5h5"/></svg>Ôn lại <i class="badge" id="bb-review"></i></button>
+    <button data-view="progress"><svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V5M19 20v-6"/></svg>Tiến độ</button>
   </nav>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script src="/app.js"></script>
 </body>
 </html>

@@ -13,14 +13,14 @@
   const charts = [];
 
   // ---------- API ----------
-  async function api(action, data = {}) {
+  async function api(action, data = {}, quiet = false) {
     const body = { action, ...data };
     if (auth) { body.p = auth.p; body.pin = auth.pin; }
     const r = await fetch('/api/gs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     let j;
     try { j = await r.json(); } catch { throw new Error('Máy chủ không phản hồi.'); }
     if (!j.ok) {
-      if (/PIN/.test(j.error || '') && action !== 'login') logout();
+      if (/PIN/.test(j.error || '') && action !== 'login' && !quiet) logout();
       throw new Error(j.error || 'Có lỗi xảy ra.');
     }
     return j;
@@ -29,13 +29,109 @@
     const t = $('#toast'); t.textContent = msg; t.className = 'toast on' + (err ? ' err' : '');
     clearTimeout(toast._t); toast._t = setTimeout(() => (t.className = 'toast'), err ? 5000 : 3000);
   }
-  async function act(btn, fn) {
-    const old = btn ? btn.textContent : '';
-    if (btn) { btn.disabled = true; btn.textContent = 'Đang lưu…'; }
-    try { const msg = await fn(); if (msg) toast(msg); await render(); }
-    catch (e) { toast(e.message, true); if (btn) { btn.disabled = false; btn.textContent = old; } }
+  // Ghi dữ liệu: cập nhật giao diện ngay (lạc quan), gửi lên sheet ở nền theo hàng đợi.
+  let queue = Promise.resolve(), pending = 0, gen = 0;
+  function act(btn, { check, send, patch, msg }) {
+    let v;
+    try { v = check ? check() : undefined; } catch (e) { toast(e.message, true); return; }
+    if (v === false) return;
+    if (patch) {
+      const c = cache[key(patch.a)];
+      if (c) { try { patch.f(c.d, v); saveCache(); } catch { /* bỏ qua */ } }
+    }
+    pending++; gen++; busyBar(1);
+    const y = window.scrollY;
+    if (patch) { render().then(() => window.scrollTo({ top: y })); toast('Đang lưu lên sheet…'); }
+    else if (btn) { btn.disabled = true; btn.textContent = 'Đang lưu…'; }
+    queue = queue.then(() => send(v)).then((r) => {
+      toast(msg || (r && r.msg) || 'Đã lưu.');
+      return true;
+    }, (e) => { toast('Chưa lưu được: ' + e.message, true); return false; })
+      .then(async (ok) => {
+        pending--; busyBar(-1);
+        if (pending) return;
+        markStale();
+        Object.keys(inflight).forEach((k) => delete inflight[k]);
+        if (!ok || !patch) { forceFresh = true; try { await render(); } finally { forceFresh = false; } window.scrollTo({ top: y }); }
+        else await revalidate(VIEW_ACTION[view]);
+        prefetch();
+      });
   }
   const skel = (n = 3) => Array.from({ length: n }, () => '<div class="skel"></div>').join('');
+
+  // ---------- bộ nhớ đệm: hiện ngay dữ liệu đã lưu, tải bản mới ở nền ----------
+  const CK = 'ielts-cache-v1', FRESH = 20000, TOO_OLD = 6 * 3600e3;
+  const VIEW_ACTION = { today: 'today', check: 'checkList', review: 'reviewList', progress: 'progress' };
+  const ABORT = new Error('abort');
+  let cache = {};
+  try { cache = JSON.parse(localStorage.getItem(CK) || '{}'); } catch { cache = {}; }
+  let forceFresh = false, seq = 0, busyN = 0;
+  const inflight = {};
+  const key = (a) => (auth ? auth.p : 'x') + ':' + a;
+  const saveCache = () => { try { localStorage.setItem(CK, JSON.stringify(cache)); } catch { /* đầy bộ nhớ */ } };
+  function fetchStore(a, quiet) {
+    const k = key(a);
+    if (inflight[k]) return inflight[k];
+    const g = gen;
+    return (inflight[k] = api(a, {}, quiet).then((d) => { if (g === gen && !pending) { cache[k] = { t: Date.now(), d }; saveCache(); } return d; })
+      .finally(() => delete inflight[k]));
+  }
+  function busyBar(n) {
+    busyN = Math.max(0, busyN + n);
+    let el = $('#rf');
+    if (busyN && !el) { el = document.createElement('div'); el.id = 'rf'; el.className = 'refreshing'; document.body.appendChild(el); }
+    if (!busyN && el) el.remove();
+  }
+  function userBusy() {
+    const a = document.activeElement;
+    if (a && app.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return true;
+    if ($$('details[open]', app).length) return true;
+    return $$('input,textarea,select', app).some((el) => (el.type === 'checkbox' ? el.checked !== el.defaultChecked : el.value !== el.defaultValue && el.value !== ''));
+  }
+  async function revalidate(a) {
+    if (pending) return;
+    const old = JSON.stringify(cache[key(a)] && cache[key(a)].d);
+    busyBar(1);
+    try {
+      const d = await fetchStore(a);
+      if (JSON.stringify(d) !== old && auth && VIEW_ACTION[view] === a && !userBusy()) render();
+      updateBadges();
+    } catch { /* giữ dữ liệu cũ */ } finally { busyBar(-1); }
+  }
+  async function load(a) {
+    const c = cache[key(a)];
+    if (c && !forceFresh && Date.now() - c.t < TOO_OLD) {
+      if (Date.now() - c.t > FRESH) revalidate(a);
+      return c.d;
+    }
+    busyBar(1);
+    try { return await fetchStore(a); } finally { busyBar(-1); }
+  }
+  async function data(a) { const my = seq; const d = await load(a); if (my !== seq) throw ABORT; return d; }
+  function markStale() { Object.keys(cache).forEach((k) => { if (auth && k.startsWith(auth.p + ':')) cache[k].t = Math.min(cache[k].t, Date.now() - FRESH - 1); }); saveCache(); }
+  function prefetch() {
+    if (!auth || pending) return;
+    Object.values(VIEW_ACTION).forEach((a, i) => setTimeout(() => {
+      const c = cache[key(a)];
+      if (!pending && (!c || Date.now() - c.t > FRESH)) fetchStore(a).then(updateBadges).catch(() => {});
+    }, 300 + i * 400));
+    idle(loadChart);
+  }
+  const idle = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 4000 }) : setTimeout(fn, 1500));
+  let chartP = null;
+  function loadChart() {
+    if (window.Chart) return Promise.resolve(window.Chart);
+    return chartP || (chartP = new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js';
+      s.async = true; s.onload = () => res(window.Chart); s.onerror = () => { chartP = null; rej(new Error('chart')); };
+      document.head.appendChild(s);
+    }));
+  }
+  function updateBadges() {
+    const c = cache[key('checkList')], r = cache[key('reviewList')];
+    badges(c ? c.d.items.length : undefined, r ? r.d.items.filter((x) => x.dueStatus === 'Đến hạn').length + r.d.words.length : undefined);
+  }
 
   // ---------- điều hướng ----------
   function setView(v) {
@@ -45,7 +141,7 @@
     render();
   }
   $$('[data-view]').forEach((b) => b.addEventListener('click', () => auth && setView(b.dataset.view)));
-  function logout() { localStorage.removeItem('ielts-auth'); auth = null; render(); }
+  function logout() { localStorage.removeItem('ielts-auth'); auth = null; cache = { 'x:people': cache['x:people'] }; saveCache(); render(); }
   function badges(check, review) {
     [['b-check', check], ['bb-check', check], ['b-review', review], ['bb-review', review]].forEach(([id, n]) => {
       const el = document.getElementById(id); if (!el || n === undefined) return;
@@ -54,16 +150,20 @@
   }
 
   async function render() {
+    seq++;
     charts.splice(0).forEach((c) => c.destroy());
     if (!auth) return renderLogin();
     $('#me').innerHTML = `<span class="chip">${esc(auth.name)}</span><button class="btn ghost sm" id="logout">Đổi người</button>`;
     $('#logout').onclick = logout;
+    const c = cache[key(VIEW_ACTION[view])];
+    if (!forceFresh && (!c || Date.now() - c.t > TOO_OLD)) app.innerHTML = skel(4);
     try {
       if (view === 'today') await renderToday();
       else if (view === 'check') await renderCheck();
       else if (view === 'review') await renderReview();
       else await renderProgress();
     } catch (e) {
+      if (e === ABORT) return;
       app.innerHTML = `<div class="card empty"><b>Không tải được dữ liệu</b>${esc(e.message)}<br><br><button class="btn" id="retry">Thử lại</button></div>`;
       $('#retry').onclick = render;
     }
@@ -78,7 +178,7 @@
       <input class="pin" id="pin" type="password" inputmode="numeric" maxlength="8" placeholder="••••" autocomplete="off">
       <div class="row" style="margin-top:14px"><button class="btn primary" id="go" style="flex:1">Vào sổ học</button></div></div>`;
     let people = ['Đại Phú', 'Phương Anh'];
-    try { people = (await api('people')).people; } catch (e) { toast(e.message, true); }
+    try { people = (await load('people')).people; } catch (e) { toast(e.message, true); }
     let sel = null;
     $('#who').innerHTML = people.map((n, i) => `<button data-p="${i}">${esc(n)}</button>`).join('');
     $$('#who button').forEach((b) => b.onclick = () => { sel = +b.dataset.p; $$('#who button').forEach((x) => x.classList.toggle('sel', x === b)); $('#pin').focus(); });
@@ -87,7 +187,8 @@
       const pin = $('#pin').value.trim();
       if (!pin) return toast('Nhập mã PIN.', true);
       auth = { p: sel, pin, name: people[sel] };
-      try { await api('login'); localStorage.setItem('ielts-auth', JSON.stringify(auth)); view = 'today'; render(); }
+      const pre = fetchStore('today', true).catch(() => {}); // tải song song với bước kiểm tra PIN
+      try { await api('login'); await pre; localStorage.setItem('ielts-auth', JSON.stringify(auth)); view = 'today'; await render(); prefetch(); }
       catch (e) { auth = null; toast(e.message, true); }
     };
     $('#go').onclick = go;
@@ -107,8 +208,7 @@
   const isDone = (s) => ['Đã nộp', 'Hoàn thành', 'Cần ôn lại'].includes(s);
 
   async function renderToday() {
-    app.innerHTML = skel(4);
-    const d = await api('today');
+    const d = await data('today');
     const s = d.steps;
     const it = d.items;
     const doneN = it.filter((x) => isDone(x.status)).length;
@@ -154,12 +254,20 @@
       <p class="small">Đã xong ${doneN}/${it.length} bài của buổi này.</p>`;
 
     $$('[data-go]').forEach((b) => b.onclick = () => setView(b.dataset.go));
-    $('#saveListen').onclick = (e) => act(e.target, async () => {
-      const tot = $('#tot').value, wrong = $('#wrong').value;
-      if (!tot || wrong === '') throw new Error('Nhập tổng số từ và số từ sai.');
-      return (await api('logListening', { tot: +tot, wrong: +wrong, shadow: $('#shadow').checked })).msg;
+    $('#saveListen').onclick = (e) => act(e.target, {
+      check: () => {
+        const tot = $('#tot').value, wrong = $('#wrong').value;
+        if (!tot || wrong === '') throw new Error('Nhập tổng số từ và số từ sai.');
+        return { tot: +tot, wrong: +wrong, shadow: $('#shadow').checked };
+      },
+      send: (v) => api('logListening', v),
+      patch: { a: 'today', f: (d) => { d.steps[1].done = true; } }
     });
-    $('#saveWords').onclick = (e) => act(e.target, async () => (await api('logWords', { n: +$('#words').value })).msg);
+    $('#saveWords').onclick = (e) => act(e.target, {
+      check: () => ({ n: +$('#words').value || 0 }),
+      send: (v) => api('logWords', v),
+      patch: { a: 'today', f: (d, v) => { d.steps[2].done = true; d.steps[2].what = d.steps[2].what.replace(/Đã ghi hôm nay: \d+/, (m) => 'Đã ghi hôm nay: ' + (+m.match(/\d+/)[0] + v.n)); } }
+    });
 
     const box = $('#items');
     it.forEach((x) => box.insertAdjacentHTML('beforeend', itemCard(x, d)));
@@ -204,40 +312,51 @@
 
   function itemAction(btn, x) {
     const a = btn.dataset.act, pos = x.pos;
-    act(btn, async () => {
-      if (a === 'reset') {
-        if (!confirm('Đổi bài này về Chưa làm?')) throw new Error('Đã huỷ.');
-        await api('setField', { pos, field: 'tt', value: 'Chưa làm' });
-        return 'Đã đổi về Chưa làm.';
-      }
-      if (a === 'submit') {
+    const today = new Date().toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const setItem = (fields) => ({ a: 'today', f: (d) => { const it = d.items.find((i) => i.pos === pos); if (it) Object.assign(it, fields); } });
+    const setF = (field, value, extra) => api('setField', { pos, field, value, ...(extra || {}) });
+    if (a === 'reset') return act(btn, {
+      check: () => confirm('Đổi bài này về Chưa làm?'),
+      send: () => setF('tt', 'Chưa làm'), msg: 'Đã đổi về Chưa làm.',
+      patch: setItem({ status: 'Chưa làm', doneDate: '', check: '', comment: '' })
+    });
+    if (a === 'submit') return act(btn, {
+      check: () => {
         const link = $('#link-' + pos).value.trim();
         if (!/^https?:\/\//i.test(link)) throw new Error('Dán link bài nộp (bắt đầu bằng https://).');
-        await api('setField', { pos, field: 'link', value: link });
-        await api('setField', { pos, field: 'tt', value: 'Đã nộp' });
-        return 'Đã nộp bài. Người kia sẽ check trong 1 ngày.';
-      }
-      if (a === 'done' || a === 'review') {
-        const inp = $('#sc-' + pos);
-        if (inp && inp.value !== '') await api('setField', { pos, field: 'sc', value: +inp.value });
-        else if (inp && a === 'done') throw new Error('Nhập điểm trước khi chọn Hoàn thành.');
-        await api('setField', { pos, field: 'tt', value: a === 'done' ? 'Hoàn thành' : 'Cần ôn lại' });
-        return a === 'done' ? 'Đã hoàn thành bài.' : 'Đã đánh dấu cần ôn lại (ôn sau 3 ngày).';
-      }
-      if (a === 'err') {
+        return link;
+      },
+      send: async (link) => { await setF('link', link); return setF('tt', 'Đã nộp'); },
+      msg: 'Đã nộp bài. Người kia sẽ check trong 1 ngày.',
+      patch: { a: 'today', f: (d, link) => { const it = d.items.find((i) => i.pos === pos); if (it) Object.assign(it, { status: 'Đã nộp', link, doneDate: today, check: '', comment: '' }); } }
+    });
+    if (a === 'done' || a === 'review') {
+      const st = a === 'done' ? 'Hoàn thành' : 'Cần ôn lại';
+      return act(btn, {
+        check: () => {
+          const inp = $('#sc-' + pos);
+          if (inp && inp.value === '' && a === 'done') throw new Error('Nhập điểm trước khi chọn Hoàn thành.');
+          return inp && inp.value !== '' ? +inp.value : null;
+        },
+        send: async (sc) => { if (sc !== null) await setF('sc', sc); return setF('tt', st); },
+        msg: a === 'done' ? 'Đã hoàn thành bài.' : 'Đã đánh dấu cần ôn lại (ôn sau 3 ngày).',
+        patch: { a: 'today', f: (d, sc) => { const it = d.items.find((i) => i.pos === pos); if (it) Object.assign(it, { status: st, doneDate: today }, sc !== null ? { score: sc } : {}); } }
+      });
+    }
+    if (a === 'err') return act(btn, {
+      check: () => {
         const type = $('#err-' + pos).value, text = $('#errt-' + pos).value.trim();
         if (!type && !text) throw new Error('Chọn loại lỗi hoặc ghi nội dung.');
-        if (type) await api('setField', { pos, field: 'err', value: type, text });
-        else await api('setField', { pos, field: 'note', value: text });
-        return 'Đã ghi vào Sổ lỗi.';
-      }
+        return { type, text };
+      },
+      send: ({ type, text }) => (type ? setF('err', type, { text }) : setF('note', text)),
+      msg: 'Đã ghi vào Sổ lỗi.'
     });
   }
 
   // ---------- Check chéo ----------
   async function renderCheck() {
-    app.innerHTML = skel(3);
-    const d = await api('checkList');
+    const d = await data('checkList');
     badges(d.items.length, undefined);
     app.innerHTML = `<h1>Check chéo</h1><p class="lead">Bài Viết, Nói của <b>${esc(d.owner)}</b> đang chờ bạn chấm. Chấm trong 1 ngày theo rubric: 4 tiêu chí × 0–2 điểm (tối đa 8).</p>
       <div class="card" style="margin-bottom:16px"><table><tr><th>Điểm</th><th>Viết: ý · liên kết · từ vựng · ngữ pháp</th><th>Nói: lưu loát · từ vựng · ngữ pháp · phát âm</th></tr>
@@ -259,15 +378,16 @@
         <div class="row"><button class="btn olive" data-v="Đạt" data-pos="${x.pos}">Đạt</button><button class="btn red" data-v="Trả về" data-pos="${x.pos}">Trả về</button></div>
       </div></div>`);
     });
-    $$('[data-v]', box).forEach((b) => b.onclick = () => act(b, async () => (await api('submitCheck', {
-      pos: +b.dataset.pos, verdict: b.dataset.v, score: $('#cs-' + b.dataset.pos).value, comment: $('#cm-' + b.dataset.pos).value.trim()
-    })).msg));
+    $$('[data-v]', box).forEach((b) => b.onclick = () => act(b, {
+      check: () => ({ pos: +b.dataset.pos, verdict: b.dataset.v, score: $('#cs-' + b.dataset.pos).value, comment: $('#cm-' + b.dataset.pos).value.trim() }),
+      send: (v) => api('submitCheck', v),
+      patch: { a: 'checkList', f: (d, v) => { d.items = d.items.filter((x) => x.pos !== v.pos); } }
+    }));
   }
 
   // ---------- Ôn lại ----------
   async function renderReview() {
-    app.innerHTML = skel(3);
-    const d = await api('reviewList');
+    const d = await data('reviewList');
     const dueN = d.items.filter((x) => x.dueStatus === 'Đến hạn').length + d.words.length;
     badges(undefined, dueN);
     app.innerHTML = `<h1>Ôn lại</h1><p class="lead">Bài dưới 70%, bị trả về hoặc bạn tự chọn Cần ôn lại: ôn lần 1 sau 3 ngày, lần 2 sau 7 ngày. Lô từ ôn sau 1, 3, 7, 14 ngày.</p>
@@ -285,14 +405,20 @@
     });
     d.words.forEach((w) => $('#wd').insertAdjacentHTML('beforeend', `<div class="card step"><h3>${esc(w.n)} từ · học ngày ${esc(w.date)}</h3>
       <p>Đã ôn ${w.reviewed}/4 lần</p><div class="row"><button class="btn olive" data-wd="${w.row}">Đã ôn lô này</button></div></div>`));
-    $$('[data-rv]').forEach((b) => b.onclick = () => act(b, async () => (await api('markReviewed', { pos: +b.dataset.rv })).msg));
-    $$('[data-wd]').forEach((b) => b.onclick = () => act(b, async () => (await api('markWords', { row: +b.dataset.wd })).msg));
+    $$('[data-rv]').forEach((b) => b.onclick = () => act(b, {
+      check: () => +b.dataset.rv, send: (pos) => api('markReviewed', { pos }),
+      patch: { a: 'reviewList', f: (d, pos) => { d.items = d.items.filter((x) => x.pos !== pos); } }
+    }));
+    $$('[data-wd]').forEach((b) => b.onclick = () => act(b, {
+      check: () => +b.dataset.wd, send: (row) => api('markWords', { row }),
+      patch: { a: 'reviewList', f: (d, row) => { d.words = d.words.filter((w) => w.row !== row); } }
+    }));
   }
 
   // ---------- Tiến độ ----------
   async function renderProgress() {
-    app.innerHTML = skel(4);
-    const d = await api('progress');
+    const my = seq;
+    const d = await data('progress');
     const [A, B] = d.people;
     const colA = '#2F6FB3', colB = '#ED7A13';
     app.innerHTML = `<h1>Tiến độ</h1><p class="lead">So sánh ${esc(A)} và ${esc(B)}. Số liệu tự tính từ Google Sheet.</p>
@@ -312,7 +438,8 @@
       </div>
       <div class="card" style="margin-top:16px"><h2 style="margin-top:0">Top 3 loại lỗi trong 7 ngày</h2><table><tr><th>Hạng</th><th>${esc(A)}</th><th>${esc(B)}</th></tr>
         ${d.top.map((t) => `<tr><td class="n">${esc(t.rank)}</td><td>${esc(t.dp[0])} (${esc(t.dp[1])})</td><td>${esc(t.pa[0])} (${esc(t.pa[1])})</td></tr>`).join('')}</table></div>`;
-    if (!window.Chart) return;
+    try { await loadChart(); } catch { $$('.chartbox').forEach((b) => b.innerHTML = '<p class="small">Không tải được thư viện biểu đồ.</p>'); return; }
+    if (my !== seq) return;
     Chart.defaults.font.family = '"Be Vietnam Pro", sans-serif';
     const labels = d.weeks.map((w) => w.label);
     charts.push(new Chart($('#c1'), { data: { labels, datasets: [
@@ -326,13 +453,6 @@
       options: { maintainAspectRatio: false, scales: { y: { min: 0, max: 100, title: { display: true, text: '% chép đúng' } } } } }));
   }
 
-  // badge nền cho Check chéo / Ôn lại
-  async function refreshBadges() {
-    if (!auth) return;
-    try {
-      const [c, r] = await Promise.all([api('checkList'), api('reviewList')]);
-      badges(c.items.length, r.items.filter((x) => x.dueStatus === 'Đến hạn').length + r.words.length);
-    } catch { /* bỏ qua */ }
-  }
-  render().then(refreshBadges);
+  render().then(() => { updateBadges(); prefetch(); });
+  if ('serviceWorker' in navigator && location.hostname !== 'localhost') window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
 })();

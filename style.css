@@ -12,7 +12,7 @@ a{color:var(--blue)}
 .brand{display:flex;align-items:center;gap:10px;min-width:max-content}
 .brand b{display:block;font-family:Quicksand,sans-serif;font-size:18px;line-height:1.1}
 .brand small{color:var(--muted);font-size:12px}
-.logo{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:var(--yellow);border:2px solid var(--ink);font-weight:800;box-shadow:2px 2px 0 var(--ink)}
+.logo{width:38px;height:38px;display:block;filter:drop-shadow(2px 2px 0 var(--ink))}
 .tabs{display:flex;gap:6px;flex:1}
 .tabs button,.bottomnav button{border:2px solid transparent;background:none;padding:8px 16px;border-radius:999px;font-weight:600;cursor:pointer;position:relative}
 .tabs button.active{background:var(--ink);color:#fff}
@@ -106,7 +106,14 @@ td.n{text-align:center;font-weight:700}
   h1{font-size:23px}
   .bottomnav{display:flex;position:fixed;bottom:0;left:0;right:0;z-index:30;background:#fff;border-top:2px solid var(--ink);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
   .bottomnav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;font-size:12px;border-radius:12px}
-  .bottomnav button span{font-size:18px;line-height:1}
+  .bottomnav svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
   .bottomnav button.active{background:var(--yellow)}
   .bottomnav .badge{position:absolute;top:2px;right:18%}
 }
+
+/* hiệu năng & cảm ứng */
+button,a,input,select,textarea,summary{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.card.item{content-visibility:auto;contain-intrinsic-size:auto 320px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.refreshing{position:fixed;top:0;left:0;height:3px;width:100%;background:linear-gradient(90deg,transparent,var(--orange),transparent);background-size:50% 100%;background-repeat:no-repeat;animation:rf 1s linear infinite;z-index:60}
+@keyframes rf{from{background-position:-50% 0}to{background-position:150% 0}}

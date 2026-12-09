@@ -49,6 +49,12 @@ Trình duyệt ──► Vercel (index.html, app.js, style.css)
 | **Ôn lại** | Bài và lô từ đến hạn ôn → bấm "Đã ôn". |
 | **Tiến độ** | So sánh 2 người, tiến độ theo nhóm, biểu đồ số buổi/tuần và độ chính xác nghe chép, top lỗi. |
 
+## Tốc độ
+- **Mở lại trang gần như ngay lập tức:** dữ liệu lần trước được lưu trong máy và hiện ra luôn, bản mới tải ở nền. Khi đang tải, đầu trang có một vạch cam chạy.
+- **Bấm Lưu, Hoàn thành hay Nộp thì giao diện đổi ngay**, việc ghi lên sheet chạy ở nền theo hàng đợi. Nếu ghi lỗi, trang báo đỏ rồi tải lại dữ liệu thật.
+- Sau khi đăng nhập, cả 4 màn được tải sẵn, nên chuyển tab không phải chờ. Thư viện biểu đồ chỉ tải khi máy rảnh.
+- Có thể cài như một app (PWA): trên điện thoại chọn **Thêm vào MH chính**, trên Chrome máy tính bấm biểu tượng **Cài đặt** ở thanh địa chỉ.
+
 ## Gặp lỗi?
 - **"Chưa cấu hình APPS_SCRIPT_URL hoặc API_KEY"**: chưa thêm biến môi trường trên Vercel. Thêm xong, vào Deployments → Redeploy.
 - **"Sai API key"**: giá trị `API_KEY` trên Vercel khác với dòng trong `Code.gs`.
