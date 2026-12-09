@@ -117,3 +117,10 @@ button,a,input,select,textarea,summary{touch-action:manipulation;-webkit-tap-hig
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .refreshing{position:fixed;top:0;left:0;height:3px;width:100%;background:linear-gradient(90deg,transparent,var(--orange),transparent);background-size:50% 100%;background-repeat:no-repeat;animation:rf 1s linear infinite;z-index:60}
 @keyframes rf{from{background-position:-50% 0}to{background-position:150% 0}}
+
+.frac{display:flex;align-items:center;gap:6px;margin-top:4px;flex-wrap:wrap}
+.frac input{width:70px;text-align:center}
+.frac b{font-weight:600;color:var(--muted)}
+.pct{font-weight:800;color:var(--olive);margin-left:4px}
+.pct.low{color:var(--red)}
+.opt{font-weight:400;color:var(--muted)}

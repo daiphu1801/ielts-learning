@@ -115,7 +115,7 @@
       const c = cache[key(a)];
       if (!pending && (!c || Date.now() - c.t > FRESH)) fetchStore(a).then(updateBadges).catch(() => {});
     }, 300 + i * 400));
-    idle(loadChart);
+    idle(() => loadChart().catch(() => {}));
   }
   const idle = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 4000 }) : setTimeout(fn, 1500));
   let chartP = null;
@@ -197,7 +197,7 @@
 
   // ---------- Hôm nay ----------
   function parseTask(task) {
-    const lines = String(task).split('\n').map((s) => s.trim()).filter(Boolean);
+    const lines = String(task).replace(/vào tab Sổ lỗi/g, 'ở mục "Ghi lỗi gặp phải"').replace(/ở cột Điểm/g, 'ở ô Số câu đúng').replace(/ở cột Link nộp/g, 'vào ô Link bài nộp').split('\n').map((s) => s.trim()).filter(Boolean);
     const title = lines.shift() || '';
     const steps = [], other = [];
     let done = '';
@@ -272,6 +272,32 @@
     const box = $('#items');
     it.forEach((x) => box.insertAdjacentHTML('beforeend', itemCard(x, d)));
     $$('[data-act]', box).forEach((b) => b.onclick = () => itemAction(b, it.find((x) => x.pos === +b.dataset.pos)));
+    $$('[id^="pct-"]', box).forEach((el) => {
+      const pos = el.id.slice(4), ok = $('#ok-' + pos), tot = $('#tot-' + pos);
+      const upd = () => { const o = num(ok.value), t = num(tot.value); el.textContent = ok.value !== '' && t ? '= ' + Math.round((o / t) * 100) + '%' : ''; el.classList.toggle('low', ok.value !== '' && t > 0 && o / t < 0.7); };
+      ok.addEventListener('input', upd); tot.addEventListener('input', upd);
+    });
+  }
+
+  // Điểm: bài 40 câu nhập số câu đúng; bài thường nhập đúng/tổng, web tự đổi ra %.
+  const lastTotal = (pos) => { try { return localStorage.getItem('ielts-tot-' + pos) || ''; } catch { return ''; } };
+  function readScore(x) {
+    const okEl = $('#ok-' + x.pos);
+    if (!okEl) return null; // bài không cần điểm
+    if (okEl.value === '') return undefined;
+    const ok = num(okEl.value);
+    if (Number(x.max) === 40) { if (ok < 0 || ok > 40) throw new Error('Số câu đúng phải từ 0 đến 40.'); return ok; }
+    const tot = num($('#tot-' + x.pos).value);
+    if (!tot) throw new Error('Điền tổng số câu của bài.');
+    if (ok < 0 || ok > tot) throw new Error('Số câu đúng không thể lớn hơn tổng số câu.');
+    try { localStorage.setItem('ielts-tot-' + x.pos, String(tot)); } catch { /* bỏ qua */ }
+    return Math.round((ok / tot) * 100);
+  }
+  function webDone(x, text) {
+    if (x.needCheck) return 'Xong khi: dán link bài làm (Google Doc hoặc bản thu) và bấm Nộp bài. Người kia chấm trong 1 ngày.';
+    if (x.max === '' || x.max === null) return 'Xong khi: làm hết các bước và bấm Hoàn thành.';
+    if (Number(x.max) === 40) return 'Xong khi: điền số câu đúng trên 40 và bấm Hoàn thành.';
+    return 'Xong khi: điền số câu đúng / tổng số câu (web tự tính %) và bấm Hoàn thành.';
   }
 
   function itemCard(x, d) {
@@ -283,16 +309,18 @@
     if (done) {
       if (x.needCheck) side += x.check ? `<div class="small">Check: <b>${esc(x.check)}</b>${x.score !== '' ? ` · ${esc(x.score)}/8` : ''}${x.comment ? `<br>“${esc(x.comment)}”` : ''}</div>` : '<div class="small">Đang chờ người kia check.</div>';
       else if (x.score !== '') side += `<div class="small">Điểm: <b>${esc(x.score)}${scoreIs40 ? '/40' : '%'}</b></div>`;
+      if (safeUrl(x.link)) side += `<a class="btn sm" target="_blank" rel="noopener" href="${esc(safeUrl(x.link))}">Xem bài làm ↗</a>`;
       side += `<button class="btn ghost sm" data-act="reset" data-pos="${x.pos}">Đổi lại thành Chưa làm</button>`;
     } else if (x.needCheck) {
       side += `<label class="field">Link bài nộp (Google Doc / bản thu)<input type="url" id="link-${x.pos}" value="${esc(x.link)}" placeholder="https://…"></label>
         <button class="btn primary" data-act="submit" data-pos="${x.pos}">Nộp bài</button>`;
-    } else if (x.max === '' || x.max === null) {
-      side += `<button class="btn olive" data-act="done" data-pos="${x.pos}">Hoàn thành</button>`;
     } else {
-      side += `<label class="field">${scoreIs40 ? 'Số câu đúng (trên 40)' : '% câu đúng (0–100)'}<input type="number" id="sc-${x.pos}" min="0" max="${esc(x.max)}" inputmode="numeric"></label>
+      const noScore = x.max === '' || x.max === null;
+      if (!noScore && scoreIs40) side += `<label class="field">Số câu đúng<span class="frac"><input type="number" id="ok-${x.pos}" min="0" max="40" inputmode="numeric"><b>/ 40</b></span></label>`;
+      else if (!noScore) side += `<div class="field">Số câu đúng<span class="frac"><input type="number" id="ok-${x.pos}" min="0" inputmode="numeric" aria-label="Số câu đúng"><b>/</b><input type="number" id="tot-${x.pos}" min="1" inputmode="numeric" value="${esc(lastTotal(x.pos))}" aria-label="Tổng số câu"><b>câu</b><span class="pct" id="pct-${x.pos}"></span></span></div>`;
+      side += `<label class="field">Link bài làm <span class="opt">(không bắt buộc)</span><input type="url" id="link-${x.pos}" value="${esc(x.link)}" placeholder="Google Doc, ảnh chụp bài làm…"></label>
         <div class="row"><button class="btn olive" data-act="done" data-pos="${x.pos}">Hoàn thành</button>
-        <button class="btn sm" data-act="review" data-pos="${x.pos}">Cần ôn lại</button></div>`;
+        ${noScore ? '' : `<button class="btn sm" data-act="review" data-pos="${x.pos}">Cần ôn lại</button>`}</div>`;
     }
     side += `<details><summary>Ghi lỗi gặp phải</summary><div class="row" style="margin-top:8px">
         <select id="err-${x.pos}"><option value="">Loại lỗi…</option>${d.errTypes.map((e) => `<option>${esc(e)}</option>`).join('')}</select>
@@ -305,7 +333,7 @@
         <p class="task-title">${esc(t.title)}</p>
         ${t.steps.length ? `<ol class="steps">${t.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
         ${t.other.map((o) => `<p class="small">${esc(o)}</p>`).join('')}
-        ${t.done ? `<div class="donewhen">✔ ${esc(t.done)}</div>` : ''}
+        ${t.done ? `<div class="donewhen">✔ ${esc(webDone(x, t.done))}</div>` : ''}
         ${links ? `<div class="row" style="margin-top:10px">${links}</div>` : ''}
       </div><div class="side">${side}</div></div>`;
   }
@@ -334,13 +362,15 @@
       const st = a === 'done' ? 'Hoàn thành' : 'Cần ôn lại';
       return act(btn, {
         check: () => {
-          const inp = $('#sc-' + pos);
-          if (inp && inp.value === '' && a === 'done') throw new Error('Nhập điểm trước khi chọn Hoàn thành.');
-          return inp && inp.value !== '' ? +inp.value : null;
+          const sc = readScore(x);
+          if (sc === undefined && a === 'done') throw new Error('Điền số câu đúng trước khi bấm Hoàn thành.');
+          const linkEl = $('#link-' + pos), link = linkEl ? linkEl.value.trim() : '';
+          if (link && !/^https?:\/\//i.test(link)) throw new Error('Link bài làm phải bắt đầu bằng https://');
+          return { sc: sc === undefined ? null : sc, link: link !== (x.link || '') ? link : null };
         },
-        send: async (sc) => { if (sc !== null) await setF('sc', sc); return setF('tt', st); },
+        send: async ({ sc, link }) => { if (link !== null) await setF('link', link); if (sc !== null) await setF('sc', sc); return setF('tt', st); },
         msg: a === 'done' ? 'Đã hoàn thành bài.' : 'Đã đánh dấu cần ôn lại (ôn sau 3 ngày).',
-        patch: { a: 'today', f: (d, sc) => { const it = d.items.find((i) => i.pos === pos); if (it) Object.assign(it, { status: st, doneDate: today }, sc !== null ? { score: sc } : {}); } }
+        patch: { a: 'today', f: (d, v) => { const it = d.items.find((i) => i.pos === pos); if (it) Object.assign(it, { status: st, doneDate: today }, v.sc !== null ? { score: v.sc } : {}, v.link !== null ? { link: v.link } : {}); } }
       });
     }
     if (a === 'err') return act(btn, {
