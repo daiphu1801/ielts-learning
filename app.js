@@ -38,6 +38,7 @@
     if (patch) {
       const c = cache[key(patch.a)];
       if (c) { try { patch.f(c.d, v); saveCache(); } catch { /* bỏ qua */ } }
+      if (patch.after) patch.after();
     }
     pending++; gen++; busyBar(1);
     const y = window.scrollY;
@@ -85,7 +86,6 @@
   function userBusy() {
     const a = document.activeElement;
     if (a && app.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return true;
-    if ($$('details[open]', app).length) return true;
     return $$('input,textarea,select', app).some((el) => (el.type === 'checkbox' ? el.checked !== el.defaultChecked : el.value !== el.defaultValue && el.value !== ''));
   }
   async function revalidate(a) {
@@ -212,46 +212,51 @@
     const s = d.steps;
     const it = d.items;
     const doneN = it.filter((x) => isDone(x.status)).length;
+    const stepDone = s.filter((x) => x.done).length;
+    const firstStep = s.findIndex((x) => !x.done);
+    const todo = it.filter((x) => !isDone(x.status)), done = it.filter((x) => isDone(x.status));
+    const firstItem = todo.length ? todo[0].pos : null;
+    const pct = it.length ? Math.round((doneN / it.length) * 100) : 0;
+    const wk = (d.weekTitle.match(/đã làm [\d,.]+ \/ tối thiểu \d+ buổi/) || [''])[0];
+    const remain = (d.weekSub.match(/còn khoảng \d+ phút/) || [''])[0];
+    const weekLine = [wk ? 'Tuần này ' + wk : 'Tối thiểu 2 buổi/tuần', remain, 'làm vào ngày bạn rảnh'].filter(Boolean).join(' · ');
+    const banners = d.banners.filter((b) => !/^✓/.test(b.trim()));
+    const step = (i, title, hint, body) => acc('step-' + i, i === firstStep, 'daily',
+      `<span class="num">${'①②③'[i]}</span><span class="acc-t">${title}</span>${s[i].done ? '<span class="chip g sm">✔ Xong</span>' : `<span class="hint">${hint}</span>`}`,
+      body, s[i].done ? 'ok' : '');
     app.innerHTML = `
-      <h1>Chào ${esc(d.name)}!</h1>
-      <p class="lead">${esc(d.date)}</p>
+      <div class="hello"><h1>Chào ${esc(d.name)}!</h1><span class="small">${esc(d.date)}</span></div>
       <div class="chips">
         <span class="chip y">${esc(d.session)}</span>
+        <span class="chip o">🔥 ${esc(d.streak)}</span>
         <span class="chip">Nghe chép ${esc(d.stage)}</span>
-        <span class="chip o">🔥 Chuỗi ${esc(d.streak)}</span>
-        <span class="chip g">Việc mỗi ngày còn ${esc(d.dailyLeft)}</span>
       </div>
-      ${d.startBanner ? `<div class="banner start">${esc(d.startBanner)}</div>` : ''}
-      ${d.banners.map((b) => `<div class="banner">${esc(b)}</div>`).join('')}
+      ${d.startBanner && !/^Đang học/.test(d.startBanner) ? `<div class="banner start">${esc(d.startBanner)}</div>` : ''}
+      ${banners.map((b) => `<div class="banner">${esc(b)}</div>`).join('')}
 
-      <h2>Việc mỗi ngày <span class="sub">khoảng 45 phút · ngày bận chỉ cần ② và ③</span></h2>
-      <div class="grid g3">
-        <div class="card step ${s[0].done ? 'ok' : ''}"><span class="num">①</span>${s[0].done ? '<span class="done chip g">✔ Xong</span>' : ''}
-          <h3>Ôn bài đến hạn</h3><p>${esc(s[0].what)}</p>
-          <div class="row"><button class="btn sm" data-go="review">Mở Ôn lại</button></div></div>
-
-        <div class="card step ${s[1].done ? 'ok' : ''}"><span class="num">②</span>${s[1].done ? '<span class="done chip g">✔ Xong</span>' : ''}
-          <h3>Nghe chép Parroto</h3>
-          <p>${d.parroto.title ? `<b>${esc(d.parroto.title)}</b> · ${esc(d.parroto.level)}` : esc(s[1].what)}</p>
+      <h2>Việc mỗi ngày <span class="sub">${stepDone}/3 xong · ngày bận chỉ cần ② và ③</span></h2>
+      <div class="daily">
+        ${step(0, 'Ôn bài đến hạn', '5–10 phút', `<p class="muted">${esc(s[0].what)}</p><div class="row"><button class="btn sm" data-go="review">Mở Ôn lại</button></div>`)}
+        ${step(1, 'Nghe chép Parroto', '~20 phút', `
+          <p class="muted">${d.parroto.title ? `<b>${esc(d.parroto.title)}</b> · ${esc(d.parroto.level)}` : esc(s[1].what)}</p>
           ${safeUrl(d.parroto.url) ? `<div><a class="btn sm orange" target="_blank" rel="noopener" href="${esc(safeUrl(d.parroto.url))}">Mở bài trên Parroto ↗</a></div>` : ''}
           <div class="row">
             <label class="field">Tổng số từ<input type="number" id="tot" min="1" inputmode="numeric"></label>
             <label class="field">Số từ sai<input type="number" id="wrong" min="0" inputmode="numeric"></label>
           </div>
           <label class="check"><input type="checkbox" id="shadow"> Đã shadowing</label>
-          <div class="row"><button class="btn primary" id="saveListen">Lưu nghe chép</button></div></div>
-
-        <div class="card step ${s[2].done ? 'ok' : ''}"><span class="num">③</span>${s[2].done ? '<span class="done chip g">✔ Xong</span>' : ''}
-          <h3>Học từ mới Oxford 3000</h3><p>${esc(s[2].what)}</p>
+          <div class="row"><button class="btn primary" id="saveListen">Lưu nghe chép</button></div>`)}
+        ${step(2, 'Học từ mới Oxford 3000', '~15 phút', `
+          <p class="muted">${esc(s[2].what)}</p>
           <div><a class="btn sm orange" target="_blank" rel="noopener" href="${esc(safeUrl(d.oxfordUrl))}">Mở Oxford 3000 ↗</a></div>
-          <div class="row"><label class="field">Số từ đã học<input type="number" id="words" min="1" value="${esc(d.wordsPerDay || 15)}" inputmode="numeric"></label></div>
-          <div class="row"><button class="btn primary" id="saveWords">Lưu từ vựng</button></div></div>
+          <div class="row"><label class="field">Số từ đã học<input type="number" id="words" min="1" value="${esc(d.wordsPerDay || 15)}" inputmode="numeric"></label>
+          <button class="btn primary" id="saveWords">Lưu từ vựng</button></div>`)}
       </div>
 
-      <h2>Việc trong tuần · ④ Buổi sách <span class="sub">${esc(d.weekTitle.replace(/^VIỆC TRONG TUẦN · ④ BUỔI SÁCH · /, ''))}</span></h2>
-      <p class="lead">${esc(d.weekSub)}</p>
-      <div class="grid" id="items">${it.length ? '' : '<div class="card empty"><b>Đã hết bài sách</b>Chúc mừng! Tiếp tục luyện đề và nghe chép mỗi ngày.</div>'}</div>
-      <p class="small">Đã xong ${doneN}/${it.length} bài của buổi này.</p>`;
+      <h2>④ Buổi sách <span class="sub">${esc(d.session)} · ${doneN}/${it.length} bài</span></h2>
+      <div class="bar big"><i style="width:${pct}%"></i></div>
+      <p class="small">${esc(weekLine)}</p>
+      <div id="items">${it.length ? '' : '<div class="card empty"><b>Đã hết bài sách</b>Chúc mừng! Tiếp tục luyện đề và nghe chép mỗi ngày.</div>'}</div>`;
 
     $$('[data-go]').forEach((b) => b.onclick = () => setView(b.dataset.go));
     $('#saveListen').onclick = (e) => act(e.target, {
@@ -270,7 +275,9 @@
     });
 
     const box = $('#items');
-    it.forEach((x) => box.insertAdjacentHTML('beforeend', itemCard(x, d)));
+    box.insertAdjacentHTML('beforeend', todo.map((x) => itemCard(x, d, x.pos === firstItem)).join(''));
+    if (done.length) box.insertAdjacentHTML('beforeend', acc('done-group', false, '', `<span class="acc-t">✔ Đã xong ${done.length} bài</span><span class="hint">bấm để xem lại</span>`,
+      done.map((x) => itemCard(x, d, false)).join(''), 'donegrp'));
     $$('[data-act]', box).forEach((b) => b.onclick = () => itemAction(b, it.find((x) => x.pos === +b.dataset.pos)));
     $$('[id^="pct-"]', box).forEach((el) => {
       const pos = el.id.slice(4), ok = $('#ok-' + pos), tot = $('#tot-' + pos);
@@ -278,6 +285,22 @@
       ok.addEventListener('input', upd); tot.addEventListener('input', upd);
     });
   }
+
+  // Khối thu gọn: chỉ mở việc cần làm tiếp theo, còn lại hiện 1 dòng.
+  const openState = {};
+  function acc(id, defOpen, group, head, body, cls = '') {
+    const open = id in openState ? openState[id] : defOpen;
+    return `<section class="acc ${cls} ${open ? 'open' : ''}" data-acc="${id}" data-group="${group}">
+      <button type="button" class="acc-h" aria-expanded="${open}">${head}<span class="chev" aria-hidden="true"></span></button>
+      <div class="acc-b">${body}</div></section>`;
+  }
+  app.addEventListener('click', (e) => {
+    const h = e.target.closest('.acc-h'); if (!h) return;
+    const sec = h.parentElement, open = !sec.classList.contains('open'), g = sec.dataset.group;
+    if (open && g) $$(`.acc[data-group="${g}"].open`, app).forEach((o) => { if (o !== sec) { o.classList.remove('open'); o.firstElementChild.setAttribute('aria-expanded', 'false'); openState[o.dataset.acc] = false; } });
+    sec.classList.toggle('open', open); h.setAttribute('aria-expanded', String(open)); openState[sec.dataset.acc] = open;
+    if (open && sec.getBoundingClientRect().top < 70) sec.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  });
 
   // Điểm: bài 40 câu nhập số câu đúng; bài thường nhập đúng/tổng, web tự đổi ra %.
   const lastTotal = (pos) => { try { return localStorage.getItem('ielts-tot-' + pos) || ''; } catch { return ''; } };
@@ -300,12 +323,12 @@
     return 'Xong khi: điền số câu đúng / tổng số câu (web tự tính %) và bấm Hoàn thành.';
   }
 
-  function itemCard(x, d) {
+  function itemCard(x, d, defOpen) {
     const t = parseTask(x.task);
     const skillTag = { Listening: 'L', Reading: 'R', Writing: 'W', Speaking: 'S' }[x.skill] || '';
     const done = isDone(x.status);
     const scoreIs40 = Number(x.max) === 40;
-    let side = `<div><span class="status ${stClass(x.status)}">${esc(x.status)}</span>${x.doneDate ? ` <span class="small">· ${esc(x.doneDate)}</span>` : ''}</div>`;
+    let side = x.doneDate && done ? `<div class="small">${esc(x.status)} ngày ${esc(x.doneDate)}</div>` : '';
     if (done) {
       if (x.needCheck) side += x.check ? `<div class="small">Check: <b>${esc(x.check)}</b>${x.score !== '' ? ` · ${esc(x.score)}/8` : ''}${x.comment ? `<br>“${esc(x.comment)}”` : ''}</div>` : '<div class="small">Đang chờ người kia check.</div>';
       else if (x.score !== '') side += `<div class="small">Điểm: <b>${esc(x.score)}${scoreIs40 ? '/40' : '%'}</b></div>`;
@@ -328,14 +351,15 @@
         <button class="btn sm" data-act="err" data-pos="${x.pos}">Lưu lỗi</button></div></details>`;
     const links = [safeUrl(x.url) ? `<a class="btn sm" target="_blank" rel="noopener" href="${esc(safeUrl(x.url))}">${x.pages ? 'Sách ' + esc(x.pages) : 'Tài liệu'} ↗</a>` : '',
       safeUrl(x.audio) ? `<a class="btn sm" target="_blank" rel="noopener" href="${esc(safeUrl(x.audio))}">Audio ↗</a>` : ''].join('');
-    return `<div class="card item"><div>
-        <div class="meta">${skillTag ? `<span class="tag ${skillTag}">${esc(x.skill)}</span>` : ''}<span class="tag">${esc(x.flow)}</span><span class="tag">⏱ ${esc(x.mins)} phút</span></div>
-        <p class="task-title">${esc(t.title)}</p>
+    const head = `${skillTag ? `<span class="tag ${skillTag}">${skillTag}</span>` : ''}<span class="acc-t">${esc(t.title)}</span>
+      <span class="hint">⏱ ${esc(x.mins)}′</span><span class="status ${stClass(x.status)}">${esc(x.status)}</span>`;
+    return acc('item-' + x.pos, defOpen, 'items', head, `<div class="item"><div>
+        <div class="meta"><span class="tag">${esc(x.flow)}</span>${skillTag ? `<span class="tag ${skillTag}">${esc(x.skill)}</span>` : ''}</div>
         ${t.steps.length ? `<ol class="steps">${t.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
         ${t.other.map((o) => `<p class="small">${esc(o)}</p>`).join('')}
         ${t.done ? `<div class="donewhen">✔ ${esc(webDone(x, t.done))}</div>` : ''}
         ${links ? `<div class="row" style="margin-top:10px">${links}</div>` : ''}
-      </div><div class="side">${side}</div></div>`;
+      </div><div class="side">${side}</div></div>`);
   }
 
   function itemAction(btn, x) {
@@ -343,10 +367,11 @@
     const today = new Date().toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
     const setItem = (fields) => ({ a: 'today', f: (d) => { const it = d.items.find((i) => i.pos === pos); if (it) Object.assign(it, fields); } });
     const setF = (field, value, extra) => api('setField', { pos, field, value, ...(extra || {}) });
+    const next = () => Object.keys(openState).forEach((k) => { if (k.startsWith('item-') || k === 'done-group') delete openState[k]; });
     if (a === 'reset') return act(btn, {
       check: () => confirm('Đổi bài này về Chưa làm?'),
       send: () => setF('tt', 'Chưa làm'), msg: 'Đã đổi về Chưa làm.',
-      patch: setItem({ status: 'Chưa làm', doneDate: '', check: '', comment: '' })
+      patch: { ...setItem({ status: 'Chưa làm', doneDate: '', check: '', comment: '' }), after: next }
     });
     if (a === 'submit') return act(btn, {
       check: () => {
@@ -356,7 +381,7 @@
       },
       send: async (link) => { await setF('link', link); return setF('tt', 'Đã nộp'); },
       msg: 'Đã nộp bài. Người kia sẽ check trong 1 ngày.',
-      patch: { a: 'today', f: (d, link) => { const it = d.items.find((i) => i.pos === pos); if (it) Object.assign(it, { status: 'Đã nộp', link, doneDate: today, check: '', comment: '' }); } }
+      patch: { a: 'today', after: next, f: (d, link) => { const it = d.items.find((i) => i.pos === pos); if (it) Object.assign(it, { status: 'Đã nộp', link, doneDate: today, check: '', comment: '' }); } }
     });
     if (a === 'done' || a === 'review') {
       const st = a === 'done' ? 'Hoàn thành' : 'Cần ôn lại';
@@ -370,7 +395,7 @@
         },
         send: async ({ sc, link }) => { if (link !== null) await setF('link', link); if (sc !== null) await setF('sc', sc); return setF('tt', st); },
         msg: a === 'done' ? 'Đã hoàn thành bài.' : 'Đã đánh dấu cần ôn lại (ôn sau 3 ngày).',
-        patch: { a: 'today', f: (d, v) => { const it = d.items.find((i) => i.pos === pos); if (it) Object.assign(it, { status: st, doneDate: today }, v.sc !== null ? { score: v.sc } : {}, v.link !== null ? { link: v.link } : {}); } }
+        patch: { a: 'today', after: next, f: (d, v) => { const it = d.items.find((i) => i.pos === pos); if (it) Object.assign(it, { status: st, doneDate: today }, v.sc !== null ? { score: v.sc } : {}, v.link !== null ? { link: v.link } : {}); } }
       });
     }
     if (a === 'err') return act(btn, {
