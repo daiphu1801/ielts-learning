@@ -91,7 +91,7 @@
       catch (e) { auth = null; toast(e.message, true); }
     };
     $('#go').onclick = go;
-    $('#pin').onkeydown = (e) => e.key === 'Enter' && go();
+    $('#pin').addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
   }
 
   // ---------- Hôm nay ----------
