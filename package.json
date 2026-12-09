@@ -1,0 +1,6 @@
+{
+  "name": "ielts-checking-web",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=18" }
+}

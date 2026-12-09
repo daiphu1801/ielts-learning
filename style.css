@@ -1,0 +1,112 @@
+:root{
+  --bg:#FFF8EC; --card:#FFFFFF; --ink:#141414; --muted:#6B6258; --line:#E9DCC6;
+  --yellow:#FFE787; --orange:#ED7A13; --orange2:#FF9F0A; --brown:#5C3A20; --olive:#6A8042;
+  --red:#D7312B; --blue:#2F6FB3; --cream:#FFF1D6;
+  --r:16px; --shadow:3px 3px 0 var(--ink);
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:"Be Vietnam Pro",system-ui,sans-serif;font-size:15px;line-height:1.5}
+button,input,select,textarea{font:inherit;color:inherit}
+a{color:var(--blue)}
+.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:20px;padding:12px 24px;background:var(--bg);border-bottom:2px solid var(--ink)}
+.brand{display:flex;align-items:center;gap:10px;min-width:max-content}
+.brand b{display:block;font-family:Quicksand,sans-serif;font-size:18px;line-height:1.1}
+.brand small{color:var(--muted);font-size:12px}
+.logo{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:var(--yellow);border:2px solid var(--ink);font-weight:800;box-shadow:2px 2px 0 var(--ink)}
+.tabs{display:flex;gap:6px;flex:1}
+.tabs button,.bottomnav button{border:2px solid transparent;background:none;padding:8px 16px;border-radius:999px;font-weight:600;cursor:pointer;position:relative}
+.tabs button.active{background:var(--ink);color:#fff}
+.tabs button:not(.active):hover{border-color:var(--ink)}
+.me{display:flex;align-items:center;gap:8px;min-width:max-content}
+.me .chip{background:var(--yellow)}
+.badge{font-style:normal;display:none;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--red);color:#fff;font-size:12px;line-height:20px;margin-left:4px}
+.badge.on{display:inline-block}
+main{max-width:1080px;margin:0 auto;padding:24px 20px 110px}
+.loading{padding:60px;text-align:center;color:var(--muted)}
+h1{font-family:Quicksand,sans-serif;font-size:28px;margin:0 0 4px}
+h2{font-family:Quicksand,sans-serif;font-size:20px;margin:28px 0 10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h2 .sub{font-family:"Be Vietnam Pro",system-ui,sans-serif;font-size:13px;font-weight:500;color:var(--muted)}
+.lead{color:var(--muted);margin:0 0 16px}
+.card{background:var(--card);border:2px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow);padding:18px}
+.grid{display:grid;gap:16px}
+.g3{grid-template-columns:repeat(3,1fr)}
+.g2{grid-template-columns:repeat(2,1fr)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;border:2px solid var(--ink);background:#fff;font-weight:600;font-size:13px}
+.chip.y{background:var(--yellow)} .chip.o{background:var(--orange2);color:#fff;border-color:var(--ink)} .chip.g{background:#E3EED3}
+.banner{padding:12px 16px;border-radius:12px;border:2px dashed var(--brown);background:var(--cream);margin:8px 0;font-weight:500}
+.banner.start{border-style:solid;background:var(--yellow);border-color:var(--ink);font-weight:700}
+.step{display:flex;flex-direction:column;gap:10px;position:relative}
+.step .num{position:absolute;top:-14px;left:14px;width:32px;height:32px;border-radius:50%;background:var(--yellow);border:2px solid var(--ink);display:grid;place-items:center;font-weight:800}
+.step h3{margin:8px 0 0;font-size:16px}
+.step p{margin:0;color:var(--muted);font-size:14px}
+.step .done{position:absolute;top:12px;right:14px}
+.step.ok{background:#F3F8EA}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.field{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--muted)}
+input[type=number],input[type=text],input[type=url],select,textarea{border:2px solid var(--ink);border-radius:10px;padding:8px 10px;background:#fff;min-width:0}
+input[type=number]{width:90px}
+textarea{width:100%;min-height:60px;resize:vertical}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 16px;border-radius:999px;border:2px solid var(--ink);background:#fff;font-weight:700;cursor:pointer;text-decoration:none;color:var(--ink);box-shadow:2px 2px 0 var(--ink);transition:transform .05s}
+.btn:active{transform:translate(2px,2px);box-shadow:none}
+.btn.primary{background:var(--ink);color:#fff}
+.btn.orange{background:var(--orange);color:#fff}
+.btn.olive{background:var(--olive);color:#fff}
+.btn.red{background:var(--red);color:#fff}
+.btn.ghost{box-shadow:none;border-color:var(--line)}
+.btn.sm{padding:5px 12px;font-size:13px}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.check{display:flex;align-items:center;gap:6px;font-weight:600;font-size:14px}
+.check input{width:18px;height:18px;accent-color:var(--olive)}
+.item{display:grid;grid-template-columns:1fr 280px;gap:18px}
+.item .meta{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.tag{font-size:12px;font-weight:700;padding:2px 10px;border-radius:999px;background:var(--cream);border:1.5px solid var(--brown);color:var(--brown)}
+.tag.L{background:#E4F0FB;border-color:var(--blue);color:var(--blue)}
+.tag.R{background:#E9F3E1;border-color:var(--olive);color:var(--olive)}
+.tag.W{background:#FFE9D6;border-color:var(--orange);color:var(--orange)}
+.tag.S{background:#FBE3E2;border-color:var(--red);color:var(--red)}
+.task-title{font-weight:800;font-size:16px;margin:0 0 6px}
+.steps{margin:0 0 8px;padding-left:20px}
+.steps li{margin:2px 0}
+.donewhen{font-size:13px;font-weight:600;color:var(--olive);background:#F3F8EA;border-radius:8px;padding:6px 10px}
+.side{display:flex;flex-direction:column;gap:10px;border-left:2px dashed var(--line);padding-left:18px}
+.status{display:inline-block;padding:4px 12px;border-radius:999px;font-weight:700;font-size:13px;border:2px solid var(--ink)}
+.st-Chưa-làm{background:#fff} .st-Đang-học{background:#E4F0FB} .st-Đã-nộp{background:var(--yellow)}
+.st-Hoàn-thành{background:#CFE5B4} .st-Cần-ôn-lại{background:#F7C9C6}
+.small{font-size:13px;color:var(--muted)}
+details summary{cursor:pointer;font-weight:600;font-size:13px;color:var(--muted)}
+.empty{text-align:center;padding:40px 20px;color:var(--muted)}
+.empty b{display:block;font-size:18px;color:var(--ink);margin-bottom:6px}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px 10px;border-bottom:1.5px solid var(--line)}
+th{font-size:13px;color:var(--muted)}
+td.n{text-align:center;font-weight:700}
+.bar{height:10px;border-radius:999px;background:var(--cream);border:1.5px solid var(--ink);overflow:hidden;margin-top:4px}
+.bar i{display:block;height:100%}
+.chartbox{position:relative;height:280px}
+.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;padding:12px 18px;border-radius:12px;font-weight:600;opacity:0;pointer-events:none;transition:.2s;max-width:90vw;z-index:50}
+.toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+.toast.err{background:var(--red)}
+.login{max-width:440px;margin:40px auto}
+.who{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}
+.who button{padding:22px 10px;border-radius:var(--r);border:2px solid var(--ink);background:#fff;font-weight:800;font-size:17px;cursor:pointer;box-shadow:var(--shadow)}
+.who button.sel{background:var(--yellow)}
+.pin{font-size:24px;letter-spacing:8px;text-align:center;width:100%}
+.bottomnav{display:none}
+.skel{height:120px;border-radius:var(--r);background:linear-gradient(90deg,#f3e9d8,#fbf4e8,#f3e9d8);background-size:200% 100%;animation:sk 1.2s infinite;margin:14px 0}
+@keyframes sk{to{background-position:-200% 0}}
+@media (max-width:860px){
+  .tabs{display:none}
+  .topbar{padding:10px 14px}
+  .brand small{display:none}
+  main{padding:16px 14px 110px}
+  .g3,.g2{grid-template-columns:1fr}
+  .item{grid-template-columns:1fr}
+  .side{border-left:0;border-top:2px dashed var(--line);padding:14px 0 0}
+  h1{font-size:23px}
+  .bottomnav{display:flex;position:fixed;bottom:0;left:0;right:0;z-index:30;background:#fff;border-top:2px solid var(--ink);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+  .bottomnav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;font-size:12px;border-radius:12px}
+  .bottomnav button span{font-size:18px;line-height:1}
+  .bottomnav button.active{background:var(--yellow)}
+  .bottomnav .badge{position:absolute;top:2px;right:18%}
+}

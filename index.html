@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#FFF8EC">
+  <title>Sổ học IELTS · Đại Phú & Phương Anh</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Quicksand:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="logo">IE</span><div><b>Sổ học IELTS</b><small>Đại Phú &amp; Phương Anh</small></div></div>
+    <nav class="tabs" id="tabs">
+      <button data-view="today" class="active">Hôm nay</button>
+      <button data-view="check">Check chéo <i class="badge" id="b-check"></i></button>
+      <button data-view="review">Ôn lại <i class="badge" id="b-review"></i></button>
+      <button data-view="progress">Tiến độ</button>
+    </nav>
+    <div class="me" id="me"></div>
+  </header>
+
+  <main id="app"><div class="loading">Đang tải…</div></main>
+
+  <nav class="bottomnav" id="bottomnav">
+    <button data-view="today" class="active"><span>①</span>Hôm nay</button>
+    <button data-view="check"><span>✎</span>Check <i class="badge" id="bb-check"></i></button>
+    <button data-view="review"><span>↺</span>Ôn lại <i class="badge" id="bb-review"></i></button>
+    <button data-view="progress"><span>▤</span>Tiến độ</button>
+  </nav>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

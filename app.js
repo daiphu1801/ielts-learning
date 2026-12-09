@@ -1,0 +1,338 @@
+// Sổ học IELTS · giao diện web. Dữ liệu nằm trong Google Sheet, đọc/ghi qua /api/gs.
+(() => {
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const app = $('#app');
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const num = (s) => { const n = parseFloat(String(s ?? '').replace('%', '').replace(',', '.')); return isNaN(n) ? 0 : n; };
+  const safeUrl = (u) => /^https?:\/\//i.test(String(u || '')) ? String(u) : '';
+
+  let auth = null;
+  try { auth = JSON.parse(localStorage.getItem('ielts-auth') || 'null'); } catch { auth = null; }
+  let view = 'today';
+  const charts = [];
+
+  // ---------- API ----------
+  async function api(action, data = {}) {
+    const body = { action, ...data };
+    if (auth) { body.p = auth.p; body.pin = auth.pin; }
+    const r = await fetch('/api/gs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    let j;
+    try { j = await r.json(); } catch { throw new Error('Máy chủ không phản hồi.'); }
+    if (!j.ok) {
+      if (/PIN/.test(j.error || '') && action !== 'login') logout();
+      throw new Error(j.error || 'Có lỗi xảy ra.');
+    }
+    return j;
+  }
+  function toast(msg, err) {
+    const t = $('#toast'); t.textContent = msg; t.className = 'toast on' + (err ? ' err' : '');
+    clearTimeout(toast._t); toast._t = setTimeout(() => (t.className = 'toast'), err ? 5000 : 3000);
+  }
+  async function act(btn, fn) {
+    const old = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Đang lưu…'; }
+    try { const msg = await fn(); if (msg) toast(msg); await render(); }
+    catch (e) { toast(e.message, true); if (btn) { btn.disabled = false; btn.textContent = old; } }
+  }
+  const skel = (n = 3) => Array.from({ length: n }, () => '<div class="skel"></div>').join('');
+
+  // ---------- điều hướng ----------
+  function setView(v) {
+    view = v;
+    $$('[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
+    window.scrollTo({ top: 0 });
+    render();
+  }
+  $$('[data-view]').forEach((b) => b.addEventListener('click', () => auth && setView(b.dataset.view)));
+  function logout() { localStorage.removeItem('ielts-auth'); auth = null; render(); }
+  function badges(check, review) {
+    [['b-check', check], ['bb-check', check], ['b-review', review], ['bb-review', review]].forEach(([id, n]) => {
+      const el = document.getElementById(id); if (!el || n === undefined) return;
+      el.textContent = n || ''; el.classList.toggle('on', !!n);
+    });
+  }
+
+  async function render() {
+    charts.splice(0).forEach((c) => c.destroy());
+    if (!auth) return renderLogin();
+    $('#me').innerHTML = `<span class="chip">${esc(auth.name)}</span><button class="btn ghost sm" id="logout">Đổi người</button>`;
+    $('#logout').onclick = logout;
+    try {
+      if (view === 'today') await renderToday();
+      else if (view === 'check') await renderCheck();
+      else if (view === 'review') await renderReview();
+      else await renderProgress();
+    } catch (e) {
+      app.innerHTML = `<div class="card empty"><b>Không tải được dữ liệu</b>${esc(e.message)}<br><br><button class="btn" id="retry">Thử lại</button></div>`;
+      $('#retry').onclick = render;
+    }
+  }
+
+  // ---------- Đăng nhập ----------
+  async function renderLogin() {
+    $('#me').innerHTML = '';
+    badges(0, 0);
+    app.innerHTML = `<div class="login card"><h1>Chào bạn 👋</h1><p class="lead">Chọn tên và nhập mã PIN (đặt ở tab Cài đặt của sheet, ô B27 và C27).</p>
+      <div class="who" id="who">${skel(1)}</div>
+      <input class="pin" id="pin" type="password" inputmode="numeric" maxlength="8" placeholder="••••" autocomplete="off">
+      <div class="row" style="margin-top:14px"><button class="btn primary" id="go" style="flex:1">Vào sổ học</button></div></div>`;
+    let people = ['Đại Phú', 'Phương Anh'];
+    try { people = (await api('people')).people; } catch (e) { toast(e.message, true); }
+    let sel = null;
+    $('#who').innerHTML = people.map((n, i) => `<button data-p="${i}">${esc(n)}</button>`).join('');
+    $$('#who button').forEach((b) => b.onclick = () => { sel = +b.dataset.p; $$('#who button').forEach((x) => x.classList.toggle('sel', x === b)); $('#pin').focus(); });
+    const go = async () => {
+      if (sel === null) return toast('Chọn tên của bạn trước.', true);
+      const pin = $('#pin').value.trim();
+      if (!pin) return toast('Nhập mã PIN.', true);
+      auth = { p: sel, pin, name: people[sel] };
+      try { await api('login'); localStorage.setItem('ielts-auth', JSON.stringify(auth)); view = 'today'; render(); }
+      catch (e) { auth = null; toast(e.message, true); }
+    };
+    $('#go').onclick = go;
+    $('#pin').onkeydown = (e) => e.key === 'Enter' && go();
+  }
+
+  // ---------- Hôm nay ----------
+  function parseTask(task) {
+    const lines = String(task).split('\n').map((s) => s.trim()).filter(Boolean);
+    const title = lines.shift() || '';
+    const steps = [], other = [];
+    let done = '';
+    lines.forEach((l) => { if (/^\d+\.\s/.test(l)) steps.push(l.replace(/^\d+\.\s/, '')); else if (l.startsWith('✔')) done = l.replace(/^✔\s*/, ''); else other.push(l); });
+    return { title, steps, done, other };
+  }
+  const stClass = (s) => 'st-' + String(s || 'Chưa làm').replace(/\s/g, '-');
+  const isDone = (s) => ['Đã nộp', 'Hoàn thành', 'Cần ôn lại'].includes(s);
+
+  async function renderToday() {
+    app.innerHTML = skel(4);
+    const d = await api('today');
+    const s = d.steps;
+    const it = d.items;
+    const doneN = it.filter((x) => isDone(x.status)).length;
+    app.innerHTML = `
+      <h1>Chào ${esc(d.name)}!</h1>
+      <p class="lead">${esc(d.date)}</p>
+      <div class="chips">
+        <span class="chip y">${esc(d.session)}</span>
+        <span class="chip">Nghe chép ${esc(d.stage)}</span>
+        <span class="chip o">🔥 Chuỗi ${esc(d.streak)}</span>
+        <span class="chip g">Việc mỗi ngày còn ${esc(d.dailyLeft)}</span>
+      </div>
+      ${d.startBanner ? `<div class="banner start">${esc(d.startBanner)}</div>` : ''}
+      ${d.banners.map((b) => `<div class="banner">${esc(b)}</div>`).join('')}
+
+      <h2>Việc mỗi ngày <span class="sub">khoảng 45 phút · ngày bận chỉ cần ② và ③</span></h2>
+      <div class="grid g3">
+        <div class="card step ${s[0].done ? 'ok' : ''}"><span class="num">①</span>${s[0].done ? '<span class="done chip g">✔ Xong</span>' : ''}
+          <h3>Ôn bài đến hạn</h3><p>${esc(s[0].what)}</p>
+          <div class="row"><button class="btn sm" data-go="review">Mở Ôn lại</button></div></div>
+
+        <div class="card step ${s[1].done ? 'ok' : ''}"><span class="num">②</span>${s[1].done ? '<span class="done chip g">✔ Xong</span>' : ''}
+          <h3>Nghe chép Parroto</h3>
+          <p>${d.parroto.title ? `<b>${esc(d.parroto.title)}</b> · ${esc(d.parroto.level)}` : esc(s[1].what)}</p>
+          ${safeUrl(d.parroto.url) ? `<div><a class="btn sm orange" target="_blank" rel="noopener" href="${esc(safeUrl(d.parroto.url))}">Mở bài trên Parroto ↗</a></div>` : ''}
+          <div class="row">
+            <label class="field">Tổng số từ<input type="number" id="tot" min="1" inputmode="numeric"></label>
+            <label class="field">Số từ sai<input type="number" id="wrong" min="0" inputmode="numeric"></label>
+          </div>
+          <label class="check"><input type="checkbox" id="shadow"> Đã shadowing</label>
+          <div class="row"><button class="btn primary" id="saveListen">Lưu nghe chép</button></div></div>
+
+        <div class="card step ${s[2].done ? 'ok' : ''}"><span class="num">③</span>${s[2].done ? '<span class="done chip g">✔ Xong</span>' : ''}
+          <h3>Học từ mới Oxford 3000</h3><p>${esc(s[2].what)}</p>
+          <div><a class="btn sm orange" target="_blank" rel="noopener" href="${esc(safeUrl(d.oxfordUrl))}">Mở Oxford 3000 ↗</a></div>
+          <div class="row"><label class="field">Số từ đã học<input type="number" id="words" min="1" value="${esc(d.wordsPerDay || 15)}" inputmode="numeric"></label></div>
+          <div class="row"><button class="btn primary" id="saveWords">Lưu từ vựng</button></div></div>
+      </div>
+
+      <h2>Việc trong tuần · ④ Buổi sách <span class="sub">${esc(d.weekTitle.replace(/^VIỆC TRONG TUẦN · ④ BUỔI SÁCH · /, ''))}</span></h2>
+      <p class="lead">${esc(d.weekSub)}</p>
+      <div class="grid" id="items">${it.length ? '' : '<div class="card empty"><b>Đã hết bài sách</b>Chúc mừng! Tiếp tục luyện đề và nghe chép mỗi ngày.</div>'}</div>
+      <p class="small">Đã xong ${doneN}/${it.length} bài của buổi này.</p>`;
+
+    $$('[data-go]').forEach((b) => b.onclick = () => setView(b.dataset.go));
+    $('#saveListen').onclick = (e) => act(e.target, async () => {
+      const tot = $('#tot').value, wrong = $('#wrong').value;
+      if (!tot || wrong === '') throw new Error('Nhập tổng số từ và số từ sai.');
+      return (await api('logListening', { tot: +tot, wrong: +wrong, shadow: $('#shadow').checked })).msg;
+    });
+    $('#saveWords').onclick = (e) => act(e.target, async () => (await api('logWords', { n: +$('#words').value })).msg);
+
+    const box = $('#items');
+    it.forEach((x) => box.insertAdjacentHTML('beforeend', itemCard(x, d)));
+    $$('[data-act]', box).forEach((b) => b.onclick = () => itemAction(b, it.find((x) => x.pos === +b.dataset.pos)));
+  }
+
+  function itemCard(x, d) {
+    const t = parseTask(x.task);
+    const skillTag = { Listening: 'L', Reading: 'R', Writing: 'W', Speaking: 'S' }[x.skill] || '';
+    const done = isDone(x.status);
+    const scoreIs40 = Number(x.max) === 40;
+    let side = `<div><span class="status ${stClass(x.status)}">${esc(x.status)}</span>${x.doneDate ? ` <span class="small">· ${esc(x.doneDate)}</span>` : ''}</div>`;
+    if (done) {
+      if (x.needCheck) side += x.check ? `<div class="small">Check: <b>${esc(x.check)}</b>${x.score !== '' ? ` · ${esc(x.score)}/8` : ''}${x.comment ? `<br>“${esc(x.comment)}”` : ''}</div>` : '<div class="small">Đang chờ người kia check.</div>';
+      else if (x.score !== '') side += `<div class="small">Điểm: <b>${esc(x.score)}${scoreIs40 ? '/40' : '%'}</b></div>`;
+      side += `<button class="btn ghost sm" data-act="reset" data-pos="${x.pos}">Đổi lại thành Chưa làm</button>`;
+    } else if (x.needCheck) {
+      side += `<label class="field">Link bài nộp (Google Doc / bản thu)<input type="url" id="link-${x.pos}" value="${esc(x.link)}" placeholder="https://…"></label>
+        <button class="btn primary" data-act="submit" data-pos="${x.pos}">Nộp bài</button>`;
+    } else if (x.max === '' || x.max === null) {
+      side += `<button class="btn olive" data-act="done" data-pos="${x.pos}">Hoàn thành</button>`;
+    } else {
+      side += `<label class="field">${scoreIs40 ? 'Số câu đúng (trên 40)' : '% câu đúng (0–100)'}<input type="number" id="sc-${x.pos}" min="0" max="${esc(x.max)}" inputmode="numeric"></label>
+        <div class="row"><button class="btn olive" data-act="done" data-pos="${x.pos}">Hoàn thành</button>
+        <button class="btn sm" data-act="review" data-pos="${x.pos}">Cần ôn lại</button></div>`;
+    }
+    side += `<details><summary>Ghi lỗi gặp phải</summary><div class="row" style="margin-top:8px">
+        <select id="err-${x.pos}"><option value="">Loại lỗi…</option>${d.errTypes.map((e) => `<option>${esc(e)}</option>`).join('')}</select>
+        <input type="text" id="errt-${x.pos}" placeholder="Nội dung (không bắt buộc)" style="flex:1">
+        <button class="btn sm" data-act="err" data-pos="${x.pos}">Lưu lỗi</button></div></details>`;
+    const links = [safeUrl(x.url) ? `<a class="btn sm" target="_blank" rel="noopener" href="${esc(safeUrl(x.url))}">${x.pages ? 'Sách ' + esc(x.pages) : 'Tài liệu'} ↗</a>` : '',
+      safeUrl(x.audio) ? `<a class="btn sm" target="_blank" rel="noopener" href="${esc(safeUrl(x.audio))}">Audio ↗</a>` : ''].join('');
+    return `<div class="card item"><div>
+        <div class="meta">${skillTag ? `<span class="tag ${skillTag}">${esc(x.skill)}</span>` : ''}<span class="tag">${esc(x.flow)}</span><span class="tag">⏱ ${esc(x.mins)} phút</span></div>
+        <p class="task-title">${esc(t.title)}</p>
+        ${t.steps.length ? `<ol class="steps">${t.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
+        ${t.other.map((o) => `<p class="small">${esc(o)}</p>`).join('')}
+        ${t.done ? `<div class="donewhen">✔ ${esc(t.done)}</div>` : ''}
+        ${links ? `<div class="row" style="margin-top:10px">${links}</div>` : ''}
+      </div><div class="side">${side}</div></div>`;
+  }
+
+  function itemAction(btn, x) {
+    const a = btn.dataset.act, pos = x.pos;
+    act(btn, async () => {
+      if (a === 'reset') {
+        if (!confirm('Đổi bài này về Chưa làm?')) throw new Error('Đã huỷ.');
+        await api('setField', { pos, field: 'tt', value: 'Chưa làm' });
+        return 'Đã đổi về Chưa làm.';
+      }
+      if (a === 'submit') {
+        const link = $('#link-' + pos).value.trim();
+        if (!/^https?:\/\//i.test(link)) throw new Error('Dán link bài nộp (bắt đầu bằng https://).');
+        await api('setField', { pos, field: 'link', value: link });
+        await api('setField', { pos, field: 'tt', value: 'Đã nộp' });
+        return 'Đã nộp bài. Người kia sẽ check trong 1 ngày.';
+      }
+      if (a === 'done' || a === 'review') {
+        const inp = $('#sc-' + pos);
+        if (inp && inp.value !== '') await api('setField', { pos, field: 'sc', value: +inp.value });
+        else if (inp && a === 'done') throw new Error('Nhập điểm trước khi chọn Hoàn thành.');
+        await api('setField', { pos, field: 'tt', value: a === 'done' ? 'Hoàn thành' : 'Cần ôn lại' });
+        return a === 'done' ? 'Đã hoàn thành bài.' : 'Đã đánh dấu cần ôn lại (ôn sau 3 ngày).';
+      }
+      if (a === 'err') {
+        const type = $('#err-' + pos).value, text = $('#errt-' + pos).value.trim();
+        if (!type && !text) throw new Error('Chọn loại lỗi hoặc ghi nội dung.');
+        if (type) await api('setField', { pos, field: 'err', value: type, text });
+        else await api('setField', { pos, field: 'note', value: text });
+        return 'Đã ghi vào Sổ lỗi.';
+      }
+    });
+  }
+
+  // ---------- Check chéo ----------
+  async function renderCheck() {
+    app.innerHTML = skel(3);
+    const d = await api('checkList');
+    badges(d.items.length, undefined);
+    app.innerHTML = `<h1>Check chéo</h1><p class="lead">Bài Viết, Nói của <b>${esc(d.owner)}</b> đang chờ bạn chấm. Chấm trong 1 ngày theo rubric: 4 tiêu chí × 0–2 điểm (tối đa 8).</p>
+      <div class="card" style="margin-bottom:16px"><table><tr><th>Điểm</th><th>Viết: ý · liên kết · từ vựng · ngữ pháp</th><th>Nói: lưu loát · từ vựng · ngữ pháp · phát âm</th></tr>
+      <tr><td class="n">0</td><td>Chưa đạt, lạc đề hoặc khó hiểu</td><td>Khó hiểu</td></tr>
+      <tr><td class="n">1</td><td>Có ý nhưng sai nhiều hoặc thiếu</td><td>Hiểu được nhưng ngập ngừng, sai nhiều</td></tr>
+      <tr><td class="n">2</td><td>Rõ ý, sai ít (mức 5.0–5.5)</td><td>Trôi chảy vừa phải, sai ít</td></tr></table></div>
+      <div class="grid" id="cc">${d.items.length ? '' : `<div class="card empty"><b>Không có bài nào chờ check</b>Khi ${esc(d.owner)} nộp bài Viết hoặc Nói, bài sẽ hiện ở đây.</div>`}</div>`;
+    const box = $('#cc');
+    d.items.forEach((x) => {
+      const t = parseTask(x.task);
+      box.insertAdjacentHTML('beforeend', `<div class="card item"><div>
+        <div class="meta"><span class="tag ${x.skill === 'Writing' ? 'W' : 'S'}">${esc(x.skill)}</span><span class="tag">Nộp ${esc(x.doneDate)}</span>${x.waitDays !== '' ? `<span class="tag">Chờ ${esc(x.waitDays)} ngày</span>` : ''}</div>
+        <p class="task-title">${esc(t.title)}</p>
+        ${t.steps.length ? `<ol class="steps">${t.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
+        ${safeUrl(x.link) ? `<a class="btn orange" target="_blank" rel="noopener" href="${esc(safeUrl(x.link))}">Mở bài nộp ↗</a>` : '<p class="small">Chưa có link bài nộp.</p>'}
+      </div><div class="side">
+        <label class="field">Điểm rubric (0–8)<select id="cs-${x.pos}"><option value="">Chọn…</option>${[0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<option>${n}</option>`).join('')}</select></label>
+        <label class="field">Nhận xét<textarea id="cm-${x.pos}" placeholder="1 lỗi chính và 1 gợi ý"></textarea></label>
+        <div class="row"><button class="btn olive" data-v="Đạt" data-pos="${x.pos}">Đạt</button><button class="btn red" data-v="Trả về" data-pos="${x.pos}">Trả về</button></div>
+      </div></div>`);
+    });
+    $$('[data-v]', box).forEach((b) => b.onclick = () => act(b, async () => (await api('submitCheck', {
+      pos: +b.dataset.pos, verdict: b.dataset.v, score: $('#cs-' + b.dataset.pos).value, comment: $('#cm-' + b.dataset.pos).value.trim()
+    })).msg));
+  }
+
+  // ---------- Ôn lại ----------
+  async function renderReview() {
+    app.innerHTML = skel(3);
+    const d = await api('reviewList');
+    const dueN = d.items.filter((x) => x.dueStatus === 'Đến hạn').length + d.words.length;
+    badges(undefined, dueN);
+    app.innerHTML = `<h1>Ôn lại</h1><p class="lead">Bài dưới 70%, bị trả về hoặc bạn tự chọn Cần ôn lại: ôn lần 1 sau 3 ngày, lần 2 sau 7 ngày. Lô từ ôn sau 1, 3, 7, 14 ngày.</p>
+      <h2>Bài sách</h2><div class="grid" id="rv">${d.items.length ? '' : '<div class="card empty"><b>Không có bài nào cần ôn</b>Giỏi lắm!</div>'}</div>
+      <h2>Lô từ đến hạn</h2><div class="grid g3" id="wd">${d.words.length ? '' : '<div class="card empty"><b>Không có lô từ nào đến hạn</b></div>'}</div>`;
+    d.items.forEach((x) => {
+      const t = parseTask(x.task), due = x.dueStatus === 'Đến hạn';
+      $('#rv').insertAdjacentHTML('beforeend', `<div class="card item"><div>
+        <div class="meta"><span class="tag">${esc(x.skill)}</span><span class="tag">${esc(x.reason)}</span>${x.pct ? `<span class="tag">${esc(x.pct)}</span>` : ''}</div>
+        <p class="task-title">${esc(t.title)}</p>${t.steps.length ? `<ol class="steps">${t.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
+        ${safeUrl(x.url) ? `<a class="btn sm" target="_blank" rel="noopener" href="${esc(safeUrl(x.url))}">${x.pages ? 'Sách ' + esc(x.pages) : 'Tài liệu'} ↗</a>` : ''}
+      </div><div class="side"><div><span class="status ${due ? 'st-Cần-ôn-lại' : 'st-Chưa-làm'}">${esc(x.dueStatus)}</span></div>
+        <div class="small">Hạn ôn: ${esc(x.due)} · đã ôn ${x.rev}/2 lần</div>
+        <button class="btn ${due ? 'olive' : ''}" data-rv="${x.pos}">Đã ôn lần ${x.rev + 1}</button></div></div>`);
+    });
+    d.words.forEach((w) => $('#wd').insertAdjacentHTML('beforeend', `<div class="card step"><h3>${esc(w.n)} từ · học ngày ${esc(w.date)}</h3>
+      <p>Đã ôn ${w.reviewed}/4 lần</p><div class="row"><button class="btn olive" data-wd="${w.row}">Đã ôn lô này</button></div></div>`));
+    $$('[data-rv]').forEach((b) => b.onclick = () => act(b, async () => (await api('markReviewed', { pos: +b.dataset.rv })).msg));
+    $$('[data-wd]').forEach((b) => b.onclick = () => act(b, async () => (await api('markWords', { row: +b.dataset.wd })).msg));
+  }
+
+  // ---------- Tiến độ ----------
+  async function renderProgress() {
+    app.innerHTML = skel(4);
+    const d = await api('progress');
+    const [A, B] = d.people;
+    const colA = '#2F6FB3', colB = '#ED7A13';
+    app.innerHTML = `<h1>Tiến độ</h1><p class="lead">So sánh ${esc(A)} và ${esc(B)}. Số liệu tự tính từ Google Sheet.</p>
+      <div class="grid g2">
+        <div class="card"><h2 style="margin-top:0">Chỉ số</h2><table><tr><th></th><th>${esc(A)}</th><th>${esc(B)}</th></tr>
+          ${d.metrics.map((m) => `<tr><td>${esc(m.name)}</td><td class="n">${esc(m.v[0])}</td><td class="n">${esc(m.v[1])}</td></tr>`).join('')}
+          <tr><td>Số buổi sách đã xong</td><td class="n">${esc(d.gap.sessions[0])}</td><td class="n">${esc(d.gap.sessions[1])}</td></tr></table>
+          <p class="small">Chênh lệch: <b>${esc(d.gap.diff)} buổi</b> · ${esc(d.gap.msg)}</p></div>
+        <div class="card"><h2 style="margin-top:0">Tiến độ theo nhóm bài</h2>
+          ${d.groups.map((g) => `<div style="margin:10px 0"><div class="row" style="justify-content:space-between"><b style="font-size:14px">${esc(g.name)}</b><span class="small">${esc(g.done[0])} · ${esc(g.done[1])} / ${esc(g.total)}</span></div>
+            <div class="bar"><i style="width:${Math.min(100, num(g.pct[0]))}%;background:${colA}"></i></div><div class="bar"><i style="width:${Math.min(100, num(g.pct[1]))}%;background:${colB}"></i></div></div>`).join('')}
+          <p class="small"><b style="color:${colA}">■</b> ${esc(A)} &nbsp; <b style="color:${colB}">■</b> ${esc(B)}</p></div>
+      </div>
+      <div class="grid g2" style="margin-top:16px">
+        <div class="card"><h2 style="margin-top:0">Số buổi sách mỗi tuần</h2><div class="chartbox"><canvas id="c1"></canvas></div></div>
+        <div class="card"><h2 style="margin-top:0">Độ chính xác nghe chép</h2><div class="chartbox"><canvas id="c2"></canvas></div></div>
+      </div>
+      <div class="card" style="margin-top:16px"><h2 style="margin-top:0">Top 3 loại lỗi trong 7 ngày</h2><table><tr><th>Hạng</th><th>${esc(A)}</th><th>${esc(B)}</th></tr>
+        ${d.top.map((t) => `<tr><td class="n">${esc(t.rank)}</td><td>${esc(t.dp[0])} (${esc(t.dp[1])})</td><td>${esc(t.pa[0])} (${esc(t.pa[1])})</td></tr>`).join('')}</table></div>`;
+    if (!window.Chart) return;
+    Chart.defaults.font.family = '"Be Vietnam Pro", sans-serif';
+    const labels = d.weeks.map((w) => w.label);
+    charts.push(new Chart($('#c1'), { data: { labels, datasets: [
+      { type: 'bar', label: A, data: d.weeks.map((w) => w.s[0]), backgroundColor: colA, borderRadius: 6 },
+      { type: 'bar', label: B, data: d.weeks.map((w) => w.s[1]), backgroundColor: colB, borderRadius: 6 },
+      { type: 'line', label: 'Mục tiêu', data: d.weeks.map((w) => w.goal), borderColor: '#141414', borderDash: [6, 4], pointRadius: 0 }] },
+      options: { maintainAspectRatio: false, scales: { y: { beginAtZero: true, title: { display: true, text: 'Buổi' } } } } }));
+    charts.push(new Chart($('#c2'), { type: 'line', data: { labels, datasets: [
+      { label: A, data: d.weeks.map((w) => w.acc[0] === null ? null : Math.round(w.acc[0] * 100)), borderColor: colA, backgroundColor: colA, spanGaps: false },
+      { label: B, data: d.weeks.map((w) => w.acc[1] === null ? null : Math.round(w.acc[1] * 100)), borderColor: colB, backgroundColor: colB, spanGaps: false }] },
+      options: { maintainAspectRatio: false, scales: { y: { min: 0, max: 100, title: { display: true, text: '% chép đúng' } } } } }));
+  }
+
+  // badge nền cho Check chéo / Ôn lại
+  async function refreshBadges() {
+    if (!auth) return;
+    try {
+      const [c, r] = await Promise.all([api('checkList'), api('reviewList')]);
+      badges(c.items.length, r.items.filter((x) => x.dueStatus === 'Đến hạn').length + r.words.length);
+    } catch { /* bỏ qua */ }
+  }
+  render().then(refreshBadges);
+})();
