@@ -258,8 +258,12 @@
         ${step(2, 'Học từ mới Oxford 3000', '~15 phút', `
           <p class="muted">${esc(s[2].what)}</p>
           <div><a class="btn sm orange" target="_blank" rel="noopener" href="${esc(safeUrl(d.oxfordUrl))}">Mở Oxford 3000 ↗</a></div>
-          <div class="row"><label class="field">Số từ đã học<input type="number" id="words" min="1" value="${esc(d.wordsPerDay || 15)}" inputmode="numeric"></label>
-          <button class="btn primary" id="saveWords">Lưu từ vựng</button></div>`)}
+          <div class="row"><label class="field">Số từ đã học<input type="number" id="words" min="1" value="${esc(d.wordsPerDay || 15)}" inputmode="numeric"></label></div>
+          <div class="field">Từ khó hay quên <span class="opt">(gõ từ rồi Enter · không bắt buộc)</span>
+            <div class="wadd"><input id="vnew" type="text" placeholder="vd: reluctant = miễn cưỡng" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"><button type="button" class="btn sm" id="vadd">Thêm</button></div>
+          </div>
+          <div id="vlist" class="wlist"></div>
+          <div class="row"><button class="btn primary" id="saveWords">Lưu từ vựng</button></div>`)}
       </div>
 
       <h2>④ Buổi sách <span class="sub">${esc(d.session)} · ${doneN}/${it.length} bài</span></h2>
@@ -292,10 +296,26 @@
     };
     $('#wadd').onclick = addW;
     $('#wnew').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addW(); } });
+    renderVList();
+    const addV = () => {
+      const inp = $('#vnew');
+      const parts = inp.value.split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean).map((x) => {
+        const i = x.search(/[=:]/);
+        return i < 0 ? { w: x, note: '', type: '' } : { w: x.slice(0, i).trim(), note: x.slice(i + 1).trim(), type: '' };
+      }).filter((x) => x.w);
+      if (!parts.length) return;
+      vocabDraft.push(...parts); inp.value = ''; inp.focus(); saveVDraft(); renderVList();
+    };
+    $('#vadd').onclick = addV;
+    $('#vnew').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addV(); } });
     $('#saveWords').onclick = (e) => act(e.target, {
-      check: () => ({ n: +$('#words').value || 0 }),
-      send: (v) => api('logWords', v),
-      patch: { a: 'today', f: (d, v) => { d.steps[2].done = true; d.steps[2].what = d.steps[2].what.replace(/Đã ghi hôm nay: \d+/, (m) => 'Đã ghi hôm nay: ' + (+m.match(/\d+/)[0] + v.n)); } }
+      check: () => {
+        const n = +$('#words').value || 0;
+        if (n <= 0) throw new Error('Nhập số từ đã học.');
+        return { n, words: vocabDraft.filter((w) => w.w.trim()).map((w) => ({ ...w })) };
+      },
+      send: async (v) => { try { return await api('logWords', v); } catch (e) { vocabDraft = v.words; saveVDraft(); throw e; } },
+      patch: { a: 'today', after: () => { vocabDraft = []; saveVDraft(); }, f: (d, v) => { d.steps[2].done = true; d.steps[2].what = d.steps[2].what.replace(/Đã ghi hôm nay: \d+/, (m) => 'Đã ghi hôm nay: ' + (+m.match(/\d+/)[0] + v.n)); } }
     });
 
     const box = $('#items');
@@ -312,6 +332,23 @@
 
   // ---------- Từ chép sai (nháp lưu trong máy tới khi bấm Lưu) ----------
   const WTYPES = ['Chính tả', 'Nối âm', 'Âm cuối', 'Từ mới', 'Nghe nhầm từ khác', 'Khác'];
+  const VTYPES = ['Quên nghĩa', 'Sai chính tả', 'Sai phát âm', 'Dùng sai ngữ cảnh', 'Khác'];
+  let vocabDraft = [];
+  try { vocabDraft = JSON.parse(localStorage.getItem('ielts-vdraft') || '[]'); } catch { vocabDraft = []; }
+  const saveVDraft = () => { try { localStorage.setItem('ielts-vdraft', JSON.stringify(vocabDraft)); } catch { /* bỏ qua */ } };
+  function renderVList() {
+    const box = $('#vlist'); if (!box) return;
+    box.innerHTML = vocabDraft.map((w, i) => `<div class="wrow" data-i="${i}">
+        <b class="ww">${esc(w.w)}</b>
+        <input data-k="note" value="${esc(w.note)}" placeholder="nghĩa…" autocomplete="off">
+        <select data-k="type"><option value="">Loại</option>${VTYPES.map((t) => `<option${t === w.type ? ' selected' : ''}>${t}</option>`).join('')}</select>
+        <button type="button" class="x" data-del aria-label="Xoá">✕</button></div>`).join('');
+    $$('.wrow', box).forEach((row) => {
+      const i = +row.dataset.i;
+      $$('[data-k]', row).forEach((el) => el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => { vocabDraft[i][el.dataset.k] = el.value; saveVDraft(); }));
+      $('[data-del]', row).onclick = () => { vocabDraft.splice(i, 1); saveVDraft(); renderVList(); };
+    });
+  }
   let wrongDraft = [];
   try { wrongDraft = JSON.parse(localStorage.getItem('ielts-wdraft') || '[]'); } catch { wrongDraft = []; }
   const saveDraft = () => { try { localStorage.setItem('ielts-wdraft', JSON.stringify(wrongDraft)); } catch { /* bỏ qua */ } };
@@ -341,6 +378,7 @@
   }
   if (window.speechSynthesis) try { speechSynthesis.getVoices(); } catch { /* bỏ qua */ }
   const revealed = new Set();
+  let cardFilter = 'all';
 
   // Khối thu gọn: chỉ mở việc cần làm tiếp theo, còn lại hiện 1 dòng.
   const openState = {};
@@ -504,6 +542,20 @@
     const d = await data('reviewList');
     const dueItems = d.items.filter((x) => x.dueStatus === 'Đến hạn'), later = d.items.filter((x) => x.dueStatus !== 'Đến hạn');
     const wrong = d.wrong || [];
+    const nL = wrong.filter((w) => w.src !== 'vocab').length, nV = wrong.length - nL;
+    if (!(nL && nV)) cardFilter = 'all';
+    const shown = wrong.filter((w) => cardFilter === 'all' || (cardFilter === 'vocab' ? w.src === 'vocab' : w.src !== 'vocab'));
+    const wordCard = (w) => {
+      const v = w.src === 'vocab', open = revealed.has(w.row);
+      const ans = v
+        ? `<button type="button" class="wans vocab ${open ? '' : 'hid'}" data-reveal="${w.row}"><span class="wword">${esc(w.w)}</span><b>${esc(w.note || 'Chưa ghi nghĩa – tự nhớ nghĩa rồi chọn')}</b><i>Chạm để xem nghĩa</i></button>`
+        : `<button type="button" class="wans ${open ? '' : 'hid'}" data-reveal="${w.row}"><b>${esc(w.w)}</b>${w.as ? `<s>${esc(w.as)}</s>` : ''}<i>Chạm để xem đáp án</i></button>`;
+      return `<div class="card wcard ${v ? 'v' : ''}">
+          <div class="wtop"><button type="button" class="spk" data-spk="${esc(w.w)}" aria-label="Nghe phát âm">🔊</button>${ans}</div>
+          <div class="small"><span class="tag">${v ? '📘 Từ vựng' : '🎧 Nghe chép'}</span> ${w.type ? `<span class="tag">${esc(w.type)}</span> ` : ''}${v ? '' : esc(w.lesson) + ' · '}${esc(w.date)} · đã ôn ${w.rev}/4</div>
+          ${!v && w.note ? `<div class="small">📝 ${esc(w.note)}</div>` : ''}
+          <div class="row"><button class="btn olive sm" data-mw="${w.row}" data-ok="1">Nhớ rồi</button><button class="btn red sm" data-mw="${w.row}" data-ok="0">Vẫn sai</button></div></div>`;
+    };
     const dueN = dueItems.length + d.words.length + wrong.length;
     badges(undefined, dueN);
     const card = (x, open) => {
@@ -517,19 +569,17 @@
         <button class="btn ${due ? 'olive' : ''}" data-rv="${x.pos}">Đã ôn lần ${x.rev + 1}</button></div></div>`);
     };
     app.innerHTML = `<h1>Ôn lại</h1><p class="lead">${dueN ? `Hôm nay có <b>${dueN}</b> mục cần ôn.` : 'Hôm nay không có gì đến hạn ôn. 🎉'}</p>
-      ${wrong.length ? `<h2>Từ nghe sai đến hạn <span class="sub">${wrong.length} từ · bấm 🔊 nghe, tự đánh vần trong đầu rồi chạm thẻ xem đáp án</span></h2>
-        <div class="wgrid">${wrong.map((w) => `<div class="card wcard">
-          <div class="wtop"><button type="button" class="spk" data-spk="${esc(w.w)}" aria-label="Nghe phát âm">🔊</button>
-            <button type="button" class="wans ${revealed.has(w.row) ? '' : 'hid'}" data-reveal="${w.row}"><b>${esc(w.w)}</b>${w.as ? `<s>${esc(w.as)}</s>` : ''}<i>Chạm để xem đáp án</i></button></div>
-          <div class="small">${w.type ? `<span class="tag">${esc(w.type)}</span> ` : ''}${esc(w.lesson)} · ${esc(w.date)} · đã ôn ${w.rev}/4</div>
-          ${w.note ? `<div class="small">📝 ${esc(w.note)}</div>` : ''}
-          <div class="row"><button class="btn olive sm" data-mw="${w.row}" data-ok="1">Nhớ rồi</button><button class="btn red sm" data-mw="${w.row}" data-ok="0">Vẫn sai</button></div></div>`).join('')}</div>` : ''}
+      ${wrong.length ? `<h2>Thẻ từ đến hạn <span class="sub">${wrong.length} từ</span></h2>
+        ${nL && nV ? `<div class="chips filt">${[['all', 'Tất cả ' + wrong.length], ['listen', '🎧 Nghe chép ' + nL], ['vocab', '📘 Từ vựng ' + nV]].map(([k, t]) => `<button type="button" class="chip ${cardFilter === k ? 'y' : ''}" data-filt="${k}">${t}</button>`).join('')}</div>` : ''}
+        <p class="small">🎧 Nghe chép: bấm 🔊, tự đánh vần trong đầu rồi chạm thẻ xem từ đúng. 📘 Từ vựng: nhìn từ, tự nhớ nghĩa rồi chạm thẻ xem nghĩa.</p>
+        <div class="wgrid">${shown.map(wordCard).join('')}</div>` : ''}
       ${d.words.length ? `<h2>Lô từ đến hạn</h2><div class="card list">${d.words.map((w) => `<div class="li"><div><b>${esc(w.n)} từ</b> <span class="small">· học ngày ${esc(w.date)} · đã ôn ${w.reviewed}/4</span></div><button class="btn olive sm" data-wd="${w.row}">Đã ôn</button></div>`).join('')}</div>` : ''}
       ${dueItems.length ? `<h2>Bài đến hạn</h2>${dueItems.map((x, i) => card(x, i === 0)).join('')}` : ''}
       ${later.length ? acc('rv-later', false, '', `<span class="acc-t">🗓 Sắp tới: ${later.length} bài</span><span class="hint">chưa đến hạn</span>`, later.map((x) => card(x, false)).join(''), 'donegrp') : ''}
       <p class="small" style="margin-top:14px">Bài dưới 70%, bị trả về hoặc tự chọn Cần ôn lại: ôn sau 3 ngày rồi 7 ngày. Lô từ: sau 1, 3, 7, 14 ngày.</p>`;
     $$('[data-spk]').forEach((b) => b.onclick = () => speak(b.dataset.spk));
-    $$('[data-reveal]').forEach((b) => b.onclick = () => { revealed.add(+b.dataset.reveal); b.classList.remove('hid'); speak(b.querySelector('b').textContent); });
+    $$('[data-reveal]').forEach((b) => b.onclick = () => { revealed.add(+b.dataset.reveal); b.classList.remove('hid'); if (!b.classList.contains('vocab')) speak(b.querySelector('b').textContent); });
+    $$('[data-filt]').forEach((b) => b.onclick = () => { cardFilter = b.dataset.filt; render(); });
     $$('[data-mw]').forEach((b) => b.onclick = () => act(b, {
       check: () => ({ row: +b.dataset.mw, ok: b.dataset.ok === '1' }),
       send: (v) => api('markWrong', v),
@@ -566,11 +616,12 @@
         <div class="card"><h2 style="margin-top:0">Số buổi sách mỗi tuần</h2><div class="chartbox"><canvas id="c1"></canvas></div></div>
         <div class="card"><h2 style="margin-top:0">Độ chính xác nghe chép</h2><div class="chartbox"><canvas id="c2"></canvas></div></div>
       </div>
-      ${d.wrongStats ? `<div class="card" style="margin-top:16px"><h2 style="margin-top:0">Từ nghe chép hay sai</h2><div class="grid g2">
+      ${d.wrongStats ? `<div class="card" style="margin-top:16px"><h2 style="margin-top:0">Sổ từ ôn: từ hay sai, hay quên</h2><div class="grid g2">
         ${d.wrongStats.map((w, i) => `<div><b style="color:${i ? colB : colA}">${esc(d.people[i])}</b>
           <p class="small">${w.total} từ trong sổ · đã thuộc ${w.learned}</p>
-          ${w.top.length ? `<div class="chips">${w.top.map(([k, n]) => `<span class="chip">${esc(k)}${n > 1 ? ` ×${n}` : ''}</span>`).join('')}</div>` : '<p class="small">Chưa có từ nào.</p>'}
-          ${w.types.length ? `<p class="small">Hay sai nhất: ${w.types.slice(0, 3).map(([k, n]) => `<b>${esc(k)}</b> (${n})`).join(' · ')}</p>` : ''}</div>`).join('')}
+          ${(w.listen ? [['🎧 Nghe chép', w.listen], ['📘 Từ vựng', w.vocab]] : [['', w]]).map(([lb, st]) => `<div class="statblk">${lb ? `<b class="small">${lb} · ${st.total} từ · thuộc ${st.learned}</b>` : ''}
+            ${st.top.length ? `<div class="chips">${st.top.map(([k, n]) => `<span class="chip">${esc(k)}${n > 1 ? ` ×${n}` : ''}</span>`).join('')}</div>` : '<p class="small">Chưa có từ nào.</p>'}
+            ${st.types.length ? `<p class="small">Hay gặp nhất: ${st.types.slice(0, 3).map(([k, n]) => `<b>${esc(k)}</b> (${n})`).join(' · ')}</p>` : ''}</div>`).join('')}</div>`).join('')}
         </div></div>` : ''}
       <div class="card" style="margin-top:16px"><h2 style="margin-top:0">Top 3 loại lỗi trong 7 ngày</h2><table><tr><th>Hạng</th><th>${esc(A)}</th><th>${esc(B)}</th></tr>
         ${d.top.map((t) => `<tr><td class="n">${esc(t.rank)}</td><td>${esc(t.dp[0])} (${esc(t.dp[1])})</td><td>${esc(t.pa[0])} (${esc(t.pa[1])})</td></tr>`).join('')}</table></div>`;

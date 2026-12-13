@@ -208,3 +208,12 @@ body.has-install main{padding-bottom:180px}
 .wans i{display:none;font-style:normal;font-size:13px;color:var(--muted)}
 .wans.hid b,.wans.hid s{filter:blur(7px);user-select:none}
 .wans.hid i{display:block;position:absolute;inset:0;display:flex;align-items:center;font-weight:700;color:var(--ink)}
+
+.filt{margin:4px 0 8px}
+.filt .chip{cursor:pointer;font:inherit;font-size:13px}
+.wans.vocab .wword{font-size:20px;font-weight:800}
+.wans.vocab b{font-size:15px;font-weight:600;color:var(--olive)}
+.wans.vocab.hid .wword{filter:none}
+.wans.vocab.hid i{position:static;display:block;font-weight:700;color:var(--muted)}
+.wcard.v{background:#FBFDF6}
+.statblk{margin-top:8px}
