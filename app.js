@@ -131,7 +131,7 @@
   }
   function updateBadges() {
     const c = cache[key('checkList')], r = cache[key('reviewList')];
-    badges(c ? c.d.items.length : undefined, r ? r.d.items.filter((x) => x.dueStatus === 'Đến hạn').length + r.d.words.length : undefined);
+    badges(c ? c.d.items.length : undefined, r ? r.d.items.filter((x) => x.dueStatus === 'Đến hạn').length + r.d.words.length + (r.d.wrong || []).length : undefined);
   }
 
   // ---------- điều hướng ----------
@@ -249,6 +249,10 @@
             <label class="field">Tổng số từ<input type="number" id="tot" min="1" inputmode="numeric"></label>
             <label class="field">Số từ sai<input type="number" id="wrong" min="0" inputmode="numeric"></label>
           </div>
+          <div class="field">Từ chép sai <span class="opt">(gõ từ đúng rồi Enter · không bắt buộc)</span>
+            <div class="wadd"><input id="wnew" type="text" placeholder="vd: temperature" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"><button type="button" class="btn sm" id="wadd">Thêm</button></div>
+          </div>
+          <div id="wlist" class="wlist"></div>
           <label class="check"><input type="checkbox" id="shadow"> Đã shadowing</label>
           <div class="row"><button class="btn primary" id="saveListen">Lưu nghe chép</button></div>`)}
         ${step(2, 'Học từ mới Oxford 3000', '~15 phút', `
@@ -266,13 +270,28 @@
     $$('[data-go]').forEach((b) => b.onclick = () => setView(b.dataset.go));
     $('#saveListen').onclick = (e) => act(e.target, {
       check: () => {
-        const tot = $('#tot').value, wrong = $('#wrong').value;
+        const tot = $('#tot').value, words = wrongDraft.filter((w) => w.w.trim());
+        let wrong = $('#wrong').value;
+        if (wrong === '' && words.length) wrong = String(words.length);
         if (!tot || wrong === '') throw new Error('Nhập tổng số từ và số từ sai.');
-        return { tot: +tot, wrong: +wrong, shadow: $('#shadow').checked };
+        if (+wrong < words.length) wrong = String(words.length);
+        if (+wrong > +tot) throw new Error('Số từ sai không thể lớn hơn tổng số từ.');
+        return { tot: +tot, wrong: +wrong, shadow: $('#shadow').checked, words: words.map((w) => ({ ...w })) };
       },
-      send: (v) => api('logListening', v),
-      patch: { a: 'today', f: (d) => { d.steps[1].done = true; } }
+      send: async (v) => { try { return await api('logListening', v); } catch (e) { wrongDraft = v.words; saveDraft(); throw e; } },
+      patch: { a: 'today', f: (d) => { d.steps[1].done = true; }, after: () => { wrongDraft = []; saveDraft(); } }
     });
+    renderWList(d.errTypes);
+    const addW = () => {
+      const inp = $('#wnew'), parts = inp.value.split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean);
+      if (!parts.length) return;
+      const before = wrongDraft.length;
+      parts.forEach((w) => wrongDraft.push({ w, as: '', type: '' }));
+      inp.value = ''; inp.focus(); saveDraft(); renderWList();
+      const wr = $('#wrong'); if (wr.value === '' || +wr.value === before) wr.value = wrongDraft.length;
+    };
+    $('#wadd').onclick = addW;
+    $('#wnew').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addW(); } });
     $('#saveWords').onclick = (e) => act(e.target, {
       check: () => ({ n: +$('#words').value || 0 }),
       send: (v) => api('logWords', v),
@@ -290,6 +309,38 @@
       ok.addEventListener('input', upd); tot.addEventListener('input', upd);
     });
   }
+
+  // ---------- Từ chép sai (nháp lưu trong máy tới khi bấm Lưu) ----------
+  const WTYPES = ['Chính tả', 'Nối âm', 'Âm cuối', 'Từ mới', 'Nghe nhầm từ khác', 'Khác'];
+  let wrongDraft = [];
+  try { wrongDraft = JSON.parse(localStorage.getItem('ielts-wdraft') || '[]'); } catch { wrongDraft = []; }
+  const saveDraft = () => { try { localStorage.setItem('ielts-wdraft', JSON.stringify(wrongDraft)); } catch { /* bỏ qua */ } };
+  function renderWList() {
+    const box = $('#wlist'); if (!box) return;
+    box.innerHTML = wrongDraft.map((w, i) => `<div class="wrow" data-i="${i}">
+        <b class="ww">${esc(w.w)}</b>
+        <input data-k="as" value="${esc(w.as)}" placeholder="mình chép thành…" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <select data-k="type"><option value="">Loại lỗi</option>${WTYPES.map((t) => `<option${t === w.type ? ' selected' : ''}>${t}</option>`).join('')}</select>
+        <button type="button" class="x" data-del aria-label="Xoá">✕</button></div>`).join('');
+    $$('.wrow', box).forEach((row) => {
+      const i = +row.dataset.i;
+      $$('[data-k]', row).forEach((el) => el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => { wrongDraft[i][el.dataset.k] = el.value; saveDraft(); }));
+      $('[data-del]', row).onclick = () => {
+        wrongDraft.splice(i, 1); saveDraft(); renderWList();
+        const wr = $('#wrong'); if (wr && +wr.value === wrongDraft.length + 1) wr.value = wrongDraft.length || '';
+      };
+    });
+  }
+  function speak(text) {
+    try {
+      const u = new SpeechSynthesisUtterance(text); u.lang = 'en-GB'; u.rate = 0.85;
+      const v = speechSynthesis.getVoices().find((x) => /en[-_]GB/i.test(x.lang)) || speechSynthesis.getVoices().find((x) => /^en/i.test(x.lang));
+      if (v) u.voice = v;
+      speechSynthesis.cancel(); speechSynthesis.speak(u);
+    } catch { toast('Máy này chưa hỗ trợ đọc phát âm.', true); }
+  }
+  if (window.speechSynthesis) try { speechSynthesis.getVoices(); } catch { /* bỏ qua */ }
+  const revealed = new Set();
 
   // Khối thu gọn: chỉ mở việc cần làm tiếp theo, còn lại hiện 1 dòng.
   const openState = {};
@@ -452,7 +503,8 @@
   async function renderReview() {
     const d = await data('reviewList');
     const dueItems = d.items.filter((x) => x.dueStatus === 'Đến hạn'), later = d.items.filter((x) => x.dueStatus !== 'Đến hạn');
-    const dueN = dueItems.length + d.words.length;
+    const wrong = d.wrong || [];
+    const dueN = dueItems.length + d.words.length + wrong.length;
     badges(undefined, dueN);
     const card = (x, open) => {
       const t = parseTask(x.task), due = x.dueStatus === 'Đến hạn';
@@ -465,10 +517,24 @@
         <button class="btn ${due ? 'olive' : ''}" data-rv="${x.pos}">Đã ôn lần ${x.rev + 1}</button></div></div>`);
     };
     app.innerHTML = `<h1>Ôn lại</h1><p class="lead">${dueN ? `Hôm nay có <b>${dueN}</b> mục cần ôn.` : 'Hôm nay không có gì đến hạn ôn. 🎉'}</p>
+      ${wrong.length ? `<h2>Từ nghe sai đến hạn <span class="sub">${wrong.length} từ · bấm 🔊 nghe, tự đánh vần trong đầu rồi chạm thẻ xem đáp án</span></h2>
+        <div class="wgrid">${wrong.map((w) => `<div class="card wcard">
+          <div class="wtop"><button type="button" class="spk" data-spk="${esc(w.w)}" aria-label="Nghe phát âm">🔊</button>
+            <button type="button" class="wans ${revealed.has(w.row) ? '' : 'hid'}" data-reveal="${w.row}"><b>${esc(w.w)}</b>${w.as ? `<s>${esc(w.as)}</s>` : ''}<i>Chạm để xem đáp án</i></button></div>
+          <div class="small">${w.type ? `<span class="tag">${esc(w.type)}</span> ` : ''}${esc(w.lesson)} · ${esc(w.date)} · đã ôn ${w.rev}/4</div>
+          ${w.note ? `<div class="small">📝 ${esc(w.note)}</div>` : ''}
+          <div class="row"><button class="btn olive sm" data-mw="${w.row}" data-ok="1">Nhớ rồi</button><button class="btn red sm" data-mw="${w.row}" data-ok="0">Vẫn sai</button></div></div>`).join('')}</div>` : ''}
       ${d.words.length ? `<h2>Lô từ đến hạn</h2><div class="card list">${d.words.map((w) => `<div class="li"><div><b>${esc(w.n)} từ</b> <span class="small">· học ngày ${esc(w.date)} · đã ôn ${w.reviewed}/4</span></div><button class="btn olive sm" data-wd="${w.row}">Đã ôn</button></div>`).join('')}</div>` : ''}
       ${dueItems.length ? `<h2>Bài đến hạn</h2>${dueItems.map((x, i) => card(x, i === 0)).join('')}` : ''}
       ${later.length ? acc('rv-later', false, '', `<span class="acc-t">🗓 Sắp tới: ${later.length} bài</span><span class="hint">chưa đến hạn</span>`, later.map((x) => card(x, false)).join(''), 'donegrp') : ''}
       <p class="small" style="margin-top:14px">Bài dưới 70%, bị trả về hoặc tự chọn Cần ôn lại: ôn sau 3 ngày rồi 7 ngày. Lô từ: sau 1, 3, 7, 14 ngày.</p>`;
+    $$('[data-spk]').forEach((b) => b.onclick = () => speak(b.dataset.spk));
+    $$('[data-reveal]').forEach((b) => b.onclick = () => { revealed.add(+b.dataset.reveal); b.classList.remove('hid'); speak(b.querySelector('b').textContent); });
+    $$('[data-mw]').forEach((b) => b.onclick = () => act(b, {
+      check: () => ({ row: +b.dataset.mw, ok: b.dataset.ok === '1' }),
+      send: (v) => api('markWrong', v),
+      patch: { a: 'reviewList', f: (d, v) => { d.wrong = (d.wrong || []).filter((w) => w.row !== v.row); } }
+    }));
     $$('[data-rv]').forEach((b) => b.onclick = () => act(b, {
       check: () => +b.dataset.rv, send: (pos) => api('markReviewed', { pos }),
       patch: { a: 'reviewList', f: (d, pos) => { d.items = d.items.filter((x) => x.pos !== pos); } }
@@ -500,6 +566,12 @@
         <div class="card"><h2 style="margin-top:0">Số buổi sách mỗi tuần</h2><div class="chartbox"><canvas id="c1"></canvas></div></div>
         <div class="card"><h2 style="margin-top:0">Độ chính xác nghe chép</h2><div class="chartbox"><canvas id="c2"></canvas></div></div>
       </div>
+      ${d.wrongStats ? `<div class="card" style="margin-top:16px"><h2 style="margin-top:0">Từ nghe chép hay sai</h2><div class="grid g2">
+        ${d.wrongStats.map((w, i) => `<div><b style="color:${i ? colB : colA}">${esc(d.people[i])}</b>
+          <p class="small">${w.total} từ trong sổ · đã thuộc ${w.learned}</p>
+          ${w.top.length ? `<div class="chips">${w.top.map(([k, n]) => `<span class="chip">${esc(k)}${n > 1 ? ` ×${n}` : ''}</span>`).join('')}</div>` : '<p class="small">Chưa có từ nào.</p>'}
+          ${w.types.length ? `<p class="small">Hay sai nhất: ${w.types.slice(0, 3).map(([k, n]) => `<b>${esc(k)}</b> (${n})`).join(' · ')}</p>` : ''}</div>`).join('')}
+        </div></div>` : ''}
       <div class="card" style="margin-top:16px"><h2 style="margin-top:0">Top 3 loại lỗi trong 7 ngày</h2><table><tr><th>Hạng</th><th>${esc(A)}</th><th>${esc(B)}</th></tr>
         ${d.top.map((t) => `<tr><td class="n">${esc(t.rank)}</td><td>${esc(t.dp[0])} (${esc(t.dp[1])})</td><td>${esc(t.pa[0])} (${esc(t.pa[1])})</td></tr>`).join('')}</table></div>`;
     try { await loadChart(); } catch { $$('.chartbox').forEach((b) => b.innerHTML = '<p class="small">Không tải được thư viện biểu đồ.</p>'); return; }

@@ -186,3 +186,25 @@ html.standalone .topbar{padding-top:calc(12px + env(safe-area-inset-top))}
 html.standalone .bottomnav,html.standalone .tabs{user-select:none;-webkit-user-select:none}
 html.offline .topbar::after{content:"Mất mạng · đang xem dữ liệu đã lưu, chưa ghi được";position:absolute;left:0;right:0;top:100%;background:var(--red);color:#fff;font-size:12px;font-weight:700;text-align:center;padding:4px}
 body.has-install main{padding-bottom:180px}
+
+/* từ chép sai */
+.wadd{display:flex;gap:8px;margin-top:4px}
+.wadd input{flex:1;min-width:0}
+.wlist{display:flex;flex-direction:column;gap:6px}
+.wlist:empty{display:none}
+.wrow{display:grid;grid-template-columns:minmax(70px,auto) 1fr auto auto;gap:6px;align-items:center;background:var(--cream);border:1.5px solid var(--line);border-radius:10px;padding:6px 8px}
+.wrow .ww{font-weight:800;word-break:break-word}
+.wrow input,.wrow select{min-width:0;padding:6px 8px;font-size:13px}
+.wrow .x{background:none;border:0;cursor:pointer;color:var(--muted);font-size:14px;padding:4px}
+@media (max-width:480px){.wrow{grid-template-columns:1fr auto}.wrow input{grid-column:1/2}.wrow select{grid-column:2/3;grid-row:2}.wrow .x{grid-column:2;grid-row:1}}
+.wgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin-bottom:8px}
+.wcard{display:flex;flex-direction:column;gap:8px}
+.wtop{display:flex;align-items:center;gap:10px}
+.spk{width:46px;height:46px;border-radius:50%;border:2px solid var(--ink);background:var(--yellow);font-size:20px;cursor:pointer;flex:none;box-shadow:2px 2px 0 var(--ink)}
+.spk:active{transform:translate(2px,2px);box-shadow:none}
+.wans{flex:1;display:flex;flex-direction:column;align-items:flex-start;background:none;border:0;padding:0;font:inherit;text-align:left;cursor:pointer;position:relative;min-height:46px;justify-content:center}
+.wans b{font-size:20px;font-weight:800}
+.wans s{color:var(--red);font-size:13px}
+.wans i{display:none;font-style:normal;font-size:13px;color:var(--muted)}
+.wans.hid b,.wans.hid s{filter:blur(7px);user-select:none}
+.wans.hid i{display:block;position:absolute;inset:0;display:flex;align-items:center;font-weight:700;color:var(--ink)}
